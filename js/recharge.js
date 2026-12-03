@@ -22,7 +22,9 @@ function renderResult() {
         <a href="index.html" class="btn">去夺宝</a>
         <a href="recharge.html" class="btn ghost" style="margin-left:12px">继续充值</a>
       </div>`;
-    confirmRecharge();
+    if(param('kind')==='membership') {
+      document.getElementById('payment-status-message').textContent='请查看下方会员记录，支付回跳本身不代表扣款或金币到账。';
+    } else confirmRecharge();
   } else if (result === 'pending') {
     app.innerHTML = '<div class="recharge-result"><h2>支付仍在确认中</h2><p>请检查支付平台的扣款记录，确认前请勿重复支付。</p><a href="profile.html" class="btn">查看余额</a></div>';
   } else {

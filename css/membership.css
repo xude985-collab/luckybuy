@@ -1,0 +1,14 @@
+.membership-panel,.commerce-notice,.terms-page{box-sizing:border-box;background:#fff;border:1px solid #ffe0c4;border-radius:14px;padding:24px;margin:20px auto;line-height:1.7;overflow-wrap:anywhere}
+.membership-panel{max-width:900px}
+.membership-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.membership-heading h2{margin:0;font-size:24px}.membership-eyebrow{color:var(--brand-dark);margin:0;font-size:14px}
+.membership-price{font-size:32px;font-weight:700;color:var(--brand-dark);margin:0}.membership-price span{font-size:16px;font-weight:400}
+.membership-agreement{padding:16px;background:#fff7ee;border-radius:10px;margin:20px 0}.membership-agreement summary{cursor:pointer;font-weight:600}
+.membership-check{display:block;margin:16px 0;font-size:16px}.membership-check input{width:18px;height:18px;vertical-align:middle;margin-right:8px}
+.membership-support{display:flex;gap:12px 24px;flex-wrap:wrap;border-top:1px solid #eee;padding-top:16px;margin-top:20px;font-size:16px}
+.membership-record{border-top:1px solid #eee;padding:16px 0}.membership-record .btn{margin:6px 8px 0 0}.membership-order{font-size:14px;color:var(--muted)}
+.commerce-notice{max-width:1752px;margin:16px 24px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;font-size:16px}
+.commerce-notice nav{display:flex;gap:16px;flex-wrap:wrap}.commerce-notice [data-membership-support]{display:flex;gap:8px 20px;flex-wrap:wrap;width:100%}
+.terms-page{max-width:900px;font-size:16px}.terms-page h1{font-size:28px}.terms-page h2{font-size:20px;margin-top:28px}.terms-page a,.membership-panel a,.commerce-notice a{color:var(--brand-dark);text-decoration:underline;text-underline-offset:3px}
+@media(min-width:1800px){.commerce-notice{margin-left:auto;margin-right:auto}}
+@media(max-width:600px){.membership-panel,.terms-page{padding:18px}.commerce-notice{margin:12px;padding:14px}.membership-heading h2{font-size:22px}.membership-price{font-size:28px}}

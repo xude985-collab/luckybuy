@@ -690,3 +690,69 @@ for (const detail of [false, true]) {
   expect(purchases[0].shares).toBe(2);
  });
 }
+
+const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:10,validDays:30,termsVersion:'2026-12-03-v1',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
+async function mockMembership(page, options={}) {
+ await page.route('**/api/membership/plan',r=>r.fulfill({json:{ok:true,plan:{...memberPlan,...options.plan}}}));
+ await page.route('**/api/membership/me',r=>r.fulfill({json:{ok:true,memberships:options.memberships||[],balance:options.balance||0,lots:options.lots||[]}}));
+}
+
+for (const width of [390,768,1440]) {
+ test(`会员支付前展示9.99月费、有效期、协议及客服，双重主动同意后才允许支付 ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:900});await mockAPI(page);await mockMembership(page);
+  await page.goto('/recharge.html');
+  const box=page.locator('#membership-app'),pay=page.locator('#membership-pay');
+  await expect(box).toContainText('$9.99');await expect(box).toContainText('30 天');
+  await expect(box.locator('a[href="terms.html"]')).toBeVisible();
+  await expect(box.getByRole('link',{name:'support@test.invalid',exact:true})).toBeVisible();
+  await expect(pay).toBeDisabled();
+  await page.locator('#membership-agree').check();await expect(pay).toBeDisabled();
+  await page.locator('#membership-recurring').check();await expect(pay).toBeEnabled();
+  let requests=0,payload;
+  await page.route('**/api/membership/checkout',async r=>{requests++;payload=r.request().postDataJSON();return r.fulfill({status:503,json:{ok:false,msg:'模拟支付，未扣款'}});});
+  await pay.click();
+  await expect(page.locator('#toast')).toHaveText('模拟支付，未扣款');
+  expect(requests).toBe(1);expect(payload.agreeTerms).toBe(true);expect(payload.agreeRecurring).toBe(true);expect(payload.termsVersion).toBe(memberPlan.termsVersion);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/membership-${width}.png`,fullPage:true});
+  await page.goto('/index.html');
+  await expect(page.locator('.commerce-notice')).toContainText('support@test.invalid');
+  await expect(page.locator('.commerce-notice')).toContainText('@test_support');
+  await page.getByRole('link',{name:'服务条款',exact:true}).click();
+  await expect(page.locator('.terms-page')).toContainText('每期 10 枚');
+  await expect(page.locator('.terms-page')).toContainText('取消订阅');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ });
+}
+
+test('会员支付跳转VM收银台，支付回跳参数不能伪造到账',async({page})=>{
+ await mockAPI(page);await mockMembership(page);
+ let submits=0;
+ await page.route('**/api/membership/checkout',r=>{submits++;return r.fulfill({json:{ok:true,membershipId:'mb_test',url:'https://cashier.allpayx.com/paybylink/index.html?test=1'}});});
+ await page.route('https://cashier.allpayx.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>模拟VM收银台，未扣款</h1>'}));
+ await page.goto('/recharge.html');
+ await page.locator('#membership-agree').check();await page.locator('#membership-recurring').check();
+ await page.locator('#membership-pay').click();
+ await expect(page).toHaveURL(/cashier\.allpayx\.com/);expect(submits).toBe(1);
+ await mockMembership(page,{memberships:[{id:'mb_test',status:'pending',coins_per_period:10}]});
+ await page.goto('/recharge.html?kind=membership&result=success&id=mb_test');
+ await expect(page.locator('#payment-status-title')).toHaveText('会员支付仍在确认中');
+ await expect(page.locator('#membership-state')).toContainText('支付待确认');
+ await expect(page.locator('#membership-pay')).toBeDisabled();
+});
+
+test('未配置会员收款不允许付款，取消申请显示待平台确认',async({page})=>{
+ await mockAPI(page);await mockMembership(page,{plan:{available:false}});
+ await page.goto('/recharge.html');await page.locator('#membership-agree').check();await page.locator('#membership-recurring').check();
+ await expect(page.locator('#membership-pay')).toBeDisabled();
+ await expect(page.locator('#membership-availability')).toContainText('暂未开通');
+ await mockMembership(page,{memberships:[{id:'mb_test',status:'active',coins_per_period:10}]});
+ await page.reload();
+ await page.route('**/api/membership/cancel-request',async r=>{
+  expect(r.request().postDataJSON()).toEqual({membershipId:'mb_test'});
+  await mockMembership(page,{memberships:[{id:'mb_test',status:'cancel_requested',coins_per_period:10}]});
+  await r.fulfill({json:{ok:true,msg:'取消申请已记录，待支付平台确认'}});
+ });
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'申请取消续费',exact:true}).click();
+ await expect(page.locator('#membership-state')).toContainText('等待支付平台确认');
+});

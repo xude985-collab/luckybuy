@@ -16,7 +16,7 @@ function initTabs() {
       btn.classList.add('active');
       document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
       const key=btn.dataset.tab;
-      if(!loadedTabs.has(key)){loadedTabs.add(key);if(key==='users')loadUsers();if(key==='showcase')loadShowcases();if(key==='wins')loadWins();if(key==='settings'){loadPkgs();loadSystemStatus();loadAudit();}}
+      if(!loadedTabs.has(key)){loadedTabs.add(key);if(key==='users')loadUsers();if(key==='showcase')loadShowcases();if(key==='wins')loadWins();if(key==='settings'){loadPkgs();loadSystemStatus();loadAudit();loadMembershipAdmin();}}
     });
   });
 }
@@ -690,3 +690,28 @@ async function loadAudit(page=1){
 }
 
 async function saveDatabaseExpiry(){const r=await Store.saveConfig({databaseExpiresAt:document.getElementById('database-expiry').value});toast(r.msg);if(r.ok)loadSystemStatus();}
+
+async function loadMembershipAdmin(){
+ const result=await Store.request('GET','/membership/plan');
+ if(result.ok&&result.plan){const p=result.plan;document.getElementById('membership-coins').value=p.coins||'';document.getElementById('support-email').value=p.support.email||'';document.getElementById('support-social').value=p.support.social||'';}
+ const requests=await Store.request('GET','/membership/admin/requests');
+ const box=document.getElementById('membership-admin-requests');
+ if(!requests.ok){box.textContent=requests.msg||'读取失败';return;}
+ box.replaceChildren();
+ for(const item of requests.requests||[]){
+  const row=document.createElement('p');row.textContent=`${item.account} · ${item.id} · ${item.status==='pending'?'支付待确认':'取消待处理'} `;
+  const button=document.createElement('button');button.className='btn ghost';button.textContent='登记VM取消确认';
+  button.onclick=async()=>{
+   const input=await askFields('登记支付平台取消确认',[{key:'proof',label:'在VM平台取消续费后，填写确认编号或处理凭据（至少6字）'}]);
+   if(!input)return;button.disabled=true;
+   const result=await Store.request('POST','/membership/admin/'+encodeURIComponent(item.id)+'/cancelled',{providerConfirmation:input.proof});
+   toast(result.msg||'处理失败');await loadMembershipAdmin();
+  };
+  row.append(button);box.append(row);
+ }
+ if(!box.children.length)box.textContent='暂无待处理会员记录';
+}
+async function saveMembershipConfig(){
+ const result=await Store.saveConfig({membershipCoins:Number(v('membership-coins')),supportEmail:v('support-email'),supportSocial:v('support-social')});
+ toast(result.msg|| (result.ok?'已保存':'保存失败'));if(result.ok)await loadMembershipAdmin();
+}

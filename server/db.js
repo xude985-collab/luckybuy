@@ -22,6 +22,30 @@ pool.on('error', (err) => {
 });
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS memberships (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, request_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', amount_cents INTEGER NOT NULL,
+  coins_per_period INTEGER NOT NULL, terms_version TEXT NOT NULL,
+  consented_at BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+  provider_trans_id TEXT, checkout_url TEXT, last_paid_at BIGINT,
+  cancel_requested_at BIGINT, cancelled_at BIGINT,
+  UNIQUE(user_id,request_key)
+);
+CREATE TABLE IF NOT EXISTS membership_payment_events (
+  channel_id TEXT NOT NULL, trans_id TEXT NOT NULL, membership_id TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL, code TEXT NOT NULL, created_at BIGINT NOT NULL,
+  PRIMARY KEY(channel_id,trans_id)
+);
+CREATE TABLE IF NOT EXISTS membership_coin_lots (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, membership_id TEXT NOT NULL,
+  payment_trans_id TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0),
+  remaining INTEGER NOT NULL CHECK(remaining>=0 AND remaining<=amount),
+  issued_at BIGINT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS membership_coin_spends (
+  order_id TEXT NOT NULL, lot_id TEXT NOT NULL, amount INTEGER NOT NULL,
+  refunded_at BIGINT, PRIMARY KEY(order_id,lot_id)
+);
 CREATE TABLE IF NOT EXISTS users (
   id            TEXT PRIMARY KEY,
   account       TEXT UNIQUE NOT NULL,
@@ -203,6 +227,7 @@ export async function initDB({seed=true} = {}) {
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS request_key TEXT`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS use_free BOOLEAN`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS membership_coins INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE products ADD COLUMN IF NOT EXISTS pricing JSONB NOT NULL DEFAULT '{}'::jsonb`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at BIGINT`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_account TEXT`,
@@ -221,6 +246,8 @@ export async function initDB({seed=true} = {}) {
 
     // indexes (after columns guaranteed to exist)
     const indexes = [
+      `CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships(user_id,created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_membership_lots_user_expiry ON membership_coin_lots(user_id,expires_at)`,
       `CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id)`,
       `CREATE INDEX IF NOT EXISTS idx_orders_product_id ON orders(product_id)`,

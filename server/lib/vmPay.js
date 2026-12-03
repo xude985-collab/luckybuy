@@ -1,0 +1,72 @@
+import crypto from 'node:crypto';
+import { isIP } from 'node:net';
+
+// V1.1 gives the canonical string, but does not name its hash algorithm.
+// Require the merchant/provider to confirm MD5 before enabling live checkout.
+export function vmConfigured() {
+  return !!(process.env.VM_CHANNEL_ID && process.env.VM_SECRET_KEY
+    && process.env.VM_SIGN_ALGORITHM === 'MD5'
+    && process.env.VM_RENEWAL_MODE === 'original-order-new-transid');
+}
+
+export function vmSign(fields, secret) {
+  if (!secret || !fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('Invalid VM signing input');
+  const pairs = Object.keys(fields).filter(key => key !== 'sign').sort().map(key => {
+    if (typeof fields[key] !== 'string') throw new Error('VM fields must be strings');
+    return key + '=' + fields[key];
+  });
+  return crypto.createHash('md5').update(pairs.join('&') + '&key=' + secret, 'utf8').digest('hex').toUpperCase();
+}
+
+export function verifyVM(fields, secret) {
+  try {
+    return /^[a-f\d]{32}$/i.test(fields?.sign || '')
+      && crypto.timingSafeEqual(Buffer.from(vmSign(fields, secret), 'hex'), Buffer.from(fields.sign, 'hex'));
+  } catch { return false; }
+}
+
+export function usdCents(value) {
+  if (typeof value !== 'string' || !/^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/.test(value)) throw new Error('Invalid USD amount');
+  const [whole, fraction = ''] = value.split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+}
+
+export function cashierURL(value) {
+  const url = new URL(value);
+  const hosts = (process.env.VM_CASHIER_HOSTS || 'cashier.allpayx.com').split(',').map(s => s.trim());
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !hosts.includes(url.hostname)) throw new Error('Untrusted VM cashier URL');
+  return url.href;
+}
+
+export function vmOS(userAgent = '') {
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return 'IOS';
+  if (/Android/i.test(userAgent)) return 'ANDROID';
+  if (/Windows/i.test(userAgent)) return 'WINDOWS';
+  if (/Macintosh|Mac OS/i.test(userAgent)) return 'MAC';
+  return 'OTHER';
+}
+
+export async function createVMCheckout({orderNum, email, ip, userAgent, frontUrl, coins}) {
+  if (!vmConfigured()) throw new Error('VM merchant configuration is incomplete');
+  const url = new URL(process.env.VM_API_URL || 'https://www.icashhk.com/v1/payments/pay/vmpay.aspx');
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('VM API requires HTTPS');
+  const userIP = String(ip || '').replace(/^::ffff:/, '');
+  if (!isIP(userIP)) throw new Error('Invalid buyer IP');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '')) throw new Error('VM requires a buyer email');
+  const fields = {
+    channelId:process.env.VM_CHANNEL_ID, orderNum, orderAmount:'9.99', price:'9.99', frontUrl,
+    goodsName:'Lucky Buy Monthly Membership', detailInfo:`Monthly membership ${coins} coins valid 30 days`,
+    osType:vmOS(userAgent), userIP, userID:email, userEmail:email,
+  };
+  fields.sign = vmSign(fields, process.env.VM_SECRET_KEY);
+  // Never retry a payment-creation POST: a timeout can mean the provider created it.
+  const response = await fetch(url, {
+    method:'POST', headers:{'Content-Type':'application/json; charset=UTF-8'}, body:JSON.stringify(fields),
+    signal:AbortSignal.timeout(20000), redirect:'error',
+  });
+  if (!response.ok) throw new Error('VM checkout request failed');
+  const result = await response.json();
+  if (result.code !== '00' || result.orderNum !== orderNum || typeof result.transID !== 'string'
+    || !/^[A-Za-z0-9_-]{1,128}$/.test(result.transID)) throw new Error('VM checkout response mismatch');
+  return {transID:result.transID, url:cashierURL(result.busContent)};
+}

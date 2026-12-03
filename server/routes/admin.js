@@ -84,6 +84,17 @@ router.post('/config', requireAdmin, async (req, res, next) => {
     const allowed = ['grantRegister', 'grantCheckin', 'grantShowcase', 'grantInvitee', 'grantInviter',
                      'recentBuysHours', 'winnersHours', 'showcaseHours', 'drawDelay'];
     const entries=[];
+    if(req.body.membershipCoins!=null)entries.push(['membershipCoins',String(integer(req.body.membershipCoins,'每期会员金币',1,100000))]);
+    if(req.body.supportEmail!=null){
+      const email=String(req.body.supportEmail).trim();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)throw bad('请输入有效的客服邮箱');
+      entries.push(['supportEmail',email]);
+    }
+    if(req.body.supportSocial!=null){
+      const social=String(req.body.supportSocial).trim();
+      if(!social||social.length>300)throw bad('请填写客服社交平台及账号（最多300字）');
+      entries.push(['supportSocial',social]);
+    }
     for(const k of allowed)if(req.body[k]!=null)entries.push([k,String(integer(req.body[k],k,k==='drawDelay'?1:0,k==='drawDelay'?60:100000))]);
     if(req.body.recharge_packages!=null){
       if(!Array.isArray(req.body.recharge_packages)||req.body.recharge_packages.length>30)throw bad('充值套餐格式无效');

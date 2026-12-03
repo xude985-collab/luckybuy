@@ -1,6 +1,7 @@
 /* 公共辅助：ID 生成、会话中间件、钱包与免费额度读写（async pg 版） */
 import crypto from 'crypto';
 import pool from '../db.js';
+import { membershipBalance } from './membershipCoins.js';
 
 export const now = () => Date.now();
 
@@ -76,7 +77,8 @@ export async function totalCoins(userId, productId, client) {
   const { rows } = await q.query(`SELECT paid_balance, free_balance FROM users WHERE id=$1`, [userId]);
   const paid = rows[0] ? Number(rows[0].paid_balance) : 0;
   const free = rows[0] ? Number(rows[0].free_balance) : 0;
-  return { paid, free };
+  const member = await membershipBalance(q, userId);
+  return { paid:paid+member, free, member, permanent:paid };
 }
 
 export async function walletTx(userId, kind, amount, ref, client) {

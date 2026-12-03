@@ -22,6 +22,8 @@ import walletRoutes from './routes/wallet.js';
 import adminRoutes from './routes/admin.js';
 import showcaseRoutes from './routes/showcase.js';
 import stripeWebhook from './routes/stripe-webhook.js';
+import membershipRoutes, {vmNotify} from './routes/membership.js';
+import {startMembershipExpiryWorker} from './lib/membership.js';
 import { mountStaticSite } from './lib/staticSite.js';
 
 process.on('uncaughtException', (err) => {
@@ -84,6 +86,9 @@ app.use('/api/', apiLimiter); // 所有 API 接口通用限流
 app.use('/api/auth/send-code', strictLimiter);
 app.use(['/api/auth/login','/api/auth/register'],rateLimit({windowMs:600000,max:30,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false,message:{ok:false,msg:'尝试次数过多，请10分钟后重试'}})); // 发送验证码严格限流
 app.use('/api/wallet/recharge', strictLimiter); // 充值严格限流
+app.use('/api/membership/checkout', strictLimiter);
+app.post('/api/wallet/vm-notify',vmNotify);
+app.use('/api/membership',membershipRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/shop', shopRoutes);
 app.use('/api/wallet', walletRoutes);
@@ -109,4 +114,5 @@ if(process.env.LUCKYBUY_TEST_MODE!=='1')app.listen(PORT, () => {
   logger.info({ port: PORT }, 'Lucky Buy 后端已启动');
   startDrawWorker();
   startPaymentWorker();
+  startMembershipExpiryWorker();
 });

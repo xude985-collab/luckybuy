@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'dist', 'pages');
 await copyFile(path.join(root,'server/node_modules/drand-client/build/esm/index.mjs'),path.join(root,'js/drand-client.js'));
-const pages = ['index', 'detail', 'orders', 'profile', 'recharge', 'rules', 'showcase', 'winners', 'admin', 'login'];
+const pages = ['index', 'detail', 'orders', 'profile', 'recharge', 'rules', 'showcase', 'winners', 'admin', 'login', 'terms'];
 const files = pages.map(p => p + '.html');
 for (const directory of ['css', 'js']) {
   for (const entry of await readdir(path.join(root, directory), { withFileTypes: true })) {
