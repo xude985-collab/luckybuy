@@ -606,3 +606,87 @@ test('首次商品失败后自动恢复，无需刷新页面',async({page})=>{
  await expect(page.locator('.card .name')).toHaveText(product.name,{timeout:20000});
  await expect(page.locator('#service-notice')).toHaveCount(0);
 });
+
+for (const width of [390, 1440]) {
+ test(`切换分类立即移除旧商品和旧分页，迟到响应不覆盖新分类 ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  await mockAPI(page);
+  await page.goto('/index.html');
+  await expect(page.locator('.card')).toHaveCount(1);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/shop/catalog?**', async route => {
+   if (new URL(route.request().url()).searchParams.get('category') === 'cleaning') {
+    await gate;
+    return route.fulfill({json:{ok:true,products:[{...product,name:'迟到的分类商品'}],total:1,pages:1}});
+   }
+   return route.fulfill({json:{ok:true,products:[{...product,name:'最新全部商品'}],total:1,pages:1}});
+  });
+  await page.locator('.cat-tab').nth(1).click();
+  await expect(page.locator('#grid')).toHaveAttribute('aria-busy','true');
+  await expect(page.locator('.card')).toHaveCount(0);
+  await expect(page.locator('#pagination')).toHaveCount(0);
+  await page.locator('.cat-tab').first().click();
+  await expect(page.locator('.card .name')).toHaveText('最新全部商品');
+  const lateResponse = page.waitForResponse(r => r.url().includes('category=cleaning'));
+  release();
+  await lateResponse;
+  await expect(page.locator('.card .name')).toHaveText('最新全部商品');
+  await expect(page.locator('#grid')).toHaveAttribute('aria-busy','false');
+ });
+
+ test(`同页刷新和恢复保留份数，刷新失败期间禁止购买 ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  await mockAPI(page);
+  await page.goto('/index.html');
+  const qty = page.locator('#cqty-p_test');
+  await qty.fill('5');
+  await page.evaluate(async () => {
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(qty).toHaveValue('5');
+  // Await a complete refresh to check the final DOM, including focus restoration.
+  await qty.focus();
+  await page.evaluate(() => renderGrid());
+  await expect(qty).toHaveValue('5');
+  await expect(qty).toBeFocused();
+  await page.route('**/api/shop/catalog?**', r => r.fulfill({status:503,json:{ok:false}}));
+  await page.evaluate(() => renderGrid());
+  await expect(page.locator('.card-buy-btn')).toBeDisabled();
+  let purchases = 0;
+  await page.route('**/api/wallet/buy', r => { purchases++; return r.fulfill({json:{ok:false,msg:'不应提交'}}); });
+  await page.evaluate(() => cardBuy('p_test'));
+  expect(purchases).toBe(0);
+  await page.unroute('**/api/shop/catalog?**');
+  await page.locator('.catalog-error button').click();
+  await expect(page.locator('.card-buy-btn')).toBeEnabled();
+  await expect(qty).toHaveValue('5');
+  await page.route('**/api/shop/catalog?**', r => r.fulfill({json:{ok:true,products:[{...product,sold:98}],total:1,pages:1}}));
+  await page.evaluate(() => renderGrid());
+  await expect(qty).toHaveValue('2');
+ });
+}
+
+for (const detail of [false, true]) {
+ test(`购买份数不截断小数，快捷选择不超过剩余份数（详情=${detail}）`, async ({page}) => {
+  await mockAPI(page,{product:{...product,sold:98}});
+  let purchases = [];
+  await page.route('**/api/wallet/buy', r => { purchases.push(r.request().postDataJSON()); return r.fulfill({status:400,json:{ok:false,msg:'验证请求'}}); });
+  await page.goto(detail ? '/detail.html?id=p_test' : '/index.html');
+  await page.evaluate(() => Store.ready);
+  const qty = page.locator(detail ? '#qty' : '#cqty-p_test');
+  await expect(qty).toBeVisible();
+  if (detail) await page.evaluate(() => setQty(10));
+  else await page.locator('.card-quick-pick span').nth(2).click();
+  await expect(qty).toHaveValue('2');
+  for (const value of ['', '0', '-1', '1.5', '3', '1e100']) {
+   await qty.fill(value);
+   await page.evaluate(detail => detail ? buy() : cardBuy('p_test'), detail);
+  }
+  expect(purchases).toHaveLength(0);
+  await qty.fill('2');
+  await page.evaluate(detail => detail ? buy() : cardBuy('p_test'), detail);
+  expect(purchases).toHaveLength(1);
+  expect(purchases[0].shares).toBe(2);
+ });
+}

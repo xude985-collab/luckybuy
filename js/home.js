@@ -198,18 +198,28 @@ async function pollHomeDraws() {
     scheduleHomeDrawPoll();
   }
 }
-async function renderGrid() {
+async function renderGrid({ resetQuantities = false } = {}) {
   clearTimeout(catalogRetryTimer);
   const seq=++gridRequest;
+  const requestedKey = `${activeCat}:${currentPage}`;
   const grid=document.getElementById('grid');
-  if(!grid.children.length)grid.textContent='商品加载中…';
+  grid.setAttribute('aria-busy', 'true');
+  if (displayedCatalogKey !== requestedKey) {
+    homeDrawingIds = [];
+    scheduleHomeDrawPoll();
+    removePagination();
+    // Keep the initial skeleton, but never display a previous category/page as the new one.
+    if (!grid.querySelector('.catalog-loading')) {
+      grid.innerHTML = '<div class="catalog-loading" role="status"><p>正在加载商品…</p><div class="catalog-skeletons" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>';
+    }
+  }
+  grid.querySelectorAll('.card-buy-btn').forEach(button => { button.disabled = true; });
   const r=await Store.catalog(currentPage,PAGE_SIZE,activeCat).catch(() => ({ok:false}));
   if(seq!==gridRequest)return;
   document.body.classList.remove('home-catalog-loading');
   grid.setAttribute('aria-busy', 'false');
   if(!r.ok){
-    const key = `${activeCat}:${currentPage}`;
-    const existing = displayedCatalogKey === key && grid.querySelector('.card');
+    const existing = displayedCatalogKey === requestedKey && grid.querySelector('.card');
     if (!existing) grid.innerHTML = '';
     grid.querySelector('.catalog-error')?.remove();
     const notice = document.createElement('div');
@@ -223,7 +233,12 @@ async function renderGrid() {
     return;
   }
   catalogFailures = 0;
-  displayedCatalogKey = `${activeCat}:${currentPage}`;
+  const quantities = new Map();
+  const focusedId = grid.contains(document.activeElement) ? document.activeElement.id : null;
+  if (!resetQuantities && displayedCatalogKey === requestedKey) {
+    grid.querySelectorAll('.card-qty input').forEach(input => quantities.set(input.id, input.value));
+  }
+  displayedCatalogKey = requestedKey;
   const pageItems=r.products,total=r.total??pageItems.length,totalPages=r.pages||Math.ceil(total/PAGE_SIZE)||1;
   homeDrawingIds = pageItems.filter(p => p.status === 'drawing').map(p => p.id);
   scheduleHomeDrawPoll();
@@ -234,6 +249,13 @@ async function renderGrid() {
     return;
   }
   grid.innerHTML = pageItems.map(cardHtml).join('');
+  grid.querySelectorAll('.card-qty input').forEach(input => {
+    if (!quantities.has(input.id)) return;
+    const value = quantities.get(input.id);
+    const count = Number(value);
+    input.value = Number.isSafeInteger(count) && count > 0 ? Math.min(count, Number(input.max)) : value;
+  });
+  if (quantities.has(focusedId)) document.getElementById(focusedId)?.focus({preventScroll:true});
   startCountdownTimer();
   renderPagination(totalPages, total);
 }
@@ -323,7 +345,14 @@ function cardStep(pid, d) {
 }
 function cardSet(pid, v) {
   const el = document.getElementById('cqty-' + pid);
-  if (el) el.value = v;
+  if (el) el.value = Math.max(1, Math.min(Number(el.max), v));
+}
+function catalogAllowsPurchase(pid) {
+  const grid = document.getElementById('grid');
+  const button = document.getElementById('cbtn-' + pid);
+  return grid.getAttribute('aria-busy') === 'false'
+    && displayedCatalogKey === `${activeCat}:${currentPage}`
+    && !grid.querySelector('.catalog-error') && button && !button.disabled;
 }
 let cardBuying=false;
 async function cardBuy(pid) {
@@ -332,11 +361,14 @@ async function cardBuy(pid) {
   await Store.homeLoads.session;
   if (Store.hasError('/auth/me')) { toast('登录状态暂未确认，请稍后重试'); return; }
   if (!requireLogin()) return;
+  if (!catalogAllowsPurchase(pid)) { toast('商品信息正在更新，请稍后重试'); return; }
   const el = document.getElementById('cqty-' + pid);
-  const count = parseInt(el?.value) || 1;
-  if (count < 1) { toast('请选择至少 1 份'); return; }
+  const count = Number(el?.value);
+  if (!Number.isSafeInteger(count) || count < 1) { toast('请输入至少 1 份的整数'); return; }
 
   const p = Store.getProduct(pid);
+  if (!p || p.status !== 'active' || p.pricingPending) { toast('该商品暂不可购买'); return; }
+  if (count > p.totalShares - p.soldShares) { toast('购买份数不能超过剩余份数'); return; }
   const u = Store.currentUser();
   const myUsedFree = Store.myOrders().filter(o => o.productId === pid).reduce((s, o) => s + (o.freeUsed || 0), 0) > 0;
   const quota = p.freeQuota || 0;
@@ -348,6 +380,7 @@ async function cardBuy(pid) {
     useFree = await showCardCoinChoice(u, p);
     if (useFree === null) return;
   }
+  if (!catalogAllowsPurchase(pid)) { toast('商品信息已更新，请重新确认后购买'); return; }
 
   const btn = document.getElementById('cbtn-' + pid);
   if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
@@ -361,11 +394,15 @@ async function cardBuy(pid) {
       toast((r.msg || '购买成功') + extra);
       await Store.refreshMe();
       renderTopbar('home');
-      renderGrid();
+      renderGrid({resetQuantities:true});
     } else { toast(r.msg || '购买失败'); }
   } catch (e) { toast('网络异常，请重试'); }
   finally {
-    if (btn) { btn.disabled = false; const pp = Store.getProduct(pid); btn.textContent = `立即夺宝 ($${pp?.price||1}/份)`; }
+    if (btn) {
+      const grid = document.getElementById('grid');
+      btn.disabled = grid.getAttribute('aria-busy') === 'true' || !!grid.querySelector('.catalog-error');
+      const pp = Store.getProduct(pid); btn.textContent = `立即夺宝 ($${pp?.price||1}/份)`;
+    }
   }
   } finally {cardBuying=false;}
 }

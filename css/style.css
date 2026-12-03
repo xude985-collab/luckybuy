@@ -753,6 +753,7 @@ td .sku { color: var(--brand-dark); background: #fff3e0; padding: 2px 8px; borde
 }
 .trust-banner .trust-icon { font-size: 16px; flex: none; }
 .trust-banner a { color: var(--brand-dark); font-weight: 600; }
+.trust-banner .trust-copy-extra { font: inherit; letter-spacing: inherit; }
 .trust-banner .trust-link {
   margin-left: auto; white-space: nowrap; font-size: 12px;
   padding: 3px 10px; background: transparent; border-radius: 12px;

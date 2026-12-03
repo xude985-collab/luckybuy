@@ -266,17 +266,22 @@ function stepQty(d) {
   let v = (parseInt(el.value, 10) || 1) + d;
   el.value = Math.max(1, Math.min(max, v));
 }
-function setQty(v) { const el = document.getElementById('qty'); if (el) el.value = v; }
+function setQty(v) {
+  const el = document.getElementById('qty');
+  if (el) el.value = Math.max(1, Math.min(Number(el.max), v));
+}
 
 let buying=false;
 async function buy() {
   if(buying)return;buying=true;
   try {
   if (!requireLogin()) return;
-  const count = parseInt(document.getElementById('qty').value, 10) || 0;
-  if (count < 1) { toast('请选择至少 1 份'); return; }
+  const count = Number(document.getElementById('qty')?.value);
+  if (!Number.isSafeInteger(count) || count < 1) { toast('请输入至少 1 份的整数'); return; }
 
   const p = Store.getProduct(id);
+  if (!p || p.status !== 'active' || p.pricingPending) { toast('该商品暂不可购买'); return; }
+  if (count > p.totalShares - p.soldShares) { toast('购买份数不能超过剩余份数'); return; }
   const u = Store.currentUser();
   const myUsedFree = Store.myOrders().filter(o => o.productId === id).reduce((s, o) => s + (o.freeUsed || 0), 0) > 0;
   const quota = p.freeQuota || 0;
