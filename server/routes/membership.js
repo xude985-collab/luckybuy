@@ -52,6 +52,15 @@ router.post('/checkout',requireAuth,async(req,res,next)=>{
     if(!saved.rows.length)throw new Error('VM checkout and notification transaction mismatch');
     res.json({ok:true,url:checkout.url,membershipId:id});
   }catch(e){
+    if(id&&e.definiteRejection){
+      try{
+        await withTransaction(async client=>{
+          const changed=await client.query("UPDATE memberships SET status='payment_failed',updated_at=$1 WHERE id=$2 AND status='pending' AND last_paid_at IS NULL RETURNING id",[Date.now(),id]);
+          if(changed.rows.length)await audit(client,'system:payment','vm-checkout-rejected',id,{code:e.code,httpStatus:e.httpStatus});
+        });
+      }catch(error){return next(error);}
+      return res.status(503).json({ok:false,uncertain:false,msg:e.publicMessage});
+    }
     // Keep an uncertain order for the signed callback; never create another charge automatically.
     if(id && !e.status)res.status(502).json({ok:false,uncertain:true,membershipId:id,msg:'支付订单结果待确认，请查看会员记录或联系客服，勿重复支付'});
     else next(e);

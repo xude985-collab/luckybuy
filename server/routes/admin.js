@@ -1,4 +1,5 @@
 import {paymentMethods} from '../lib/paymentStatus.js';
+import {vmConfigurationStatus} from '../lib/vmPay.js';
 /* 管理后台接口。全部要求 admin 角色。 */
 import express from 'express';
 import pool from '../db.js';
@@ -455,4 +456,4 @@ router.post('/users/:id/enable',requireAdmin,async(req,res,next)=>{try{await wit
 router.get('/audit',requireAdmin,async(req,res,next)=>{try{const page=Math.max(1,parseInt(req.query.page)||1);const {rows}=await pool.query('SELECT id,actor_id,action,target_id,created_at FROM admin_audit ORDER BY created_at DESC LIMIT 50 OFFSET $1',[(page-1)*50]);res.json({ok:true,records:rows,page})}catch(e){next(e)}});
 router.get('/users/:id/ledger',requireAdmin,async(req,res,next)=>{try{const page=Math.max(1,parseInt(req.query.page)||1);const {rows}=await pool.query('SELECT * FROM wallet_tx WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50 OFFSET $2',[req.params.id,(page-1)*50]);res.json({ok:true,records:rows,page})}catch(e){next(e)}});
 
-router.get('/system-status',requireAdmin,async(req,res,next)=>{try{await pool.query('SELECT 1');const config=await getConfig();res.json({ok:true,database:true,databaseExpiresAt:config.databaseExpiresAt||null,daysRemaining:config.databaseExpiresAt?Math.ceil((Date.parse(config.databaseExpiresAt)-Date.now())/86400000):null,payments:paymentMethods(),mail:!!(process.env.RESEND_API_KEY||process.env.SMTP_HOST),sms:false})}catch(e){next(e)}});
+router.get('/system-status',requireAdmin,async(req,res,next)=>{try{await pool.query('SELECT 1');const config=await getConfig();res.json({ok:true,database:true,databaseExpiresAt:config.databaseExpiresAt||null,daysRemaining:config.databaseExpiresAt?Math.ceil((Date.parse(config.databaseExpiresAt)-Date.now())/86400000):null,payments:paymentMethods(),vmConfiguration:vmConfigurationStatus(),mail:!!(process.env.RESEND_API_KEY||process.env.SMTP_HOST),sms:false})}catch(e){next(e)}});

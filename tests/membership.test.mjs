@@ -14,7 +14,7 @@ async function query(sql,args){return args?db.query(sql,args):(await db.exec(sql
 pool.connect=async()=>{const release=await lock();return {query,release};};
 pool.query=async(sql,args)=>{const release=await lock();try{return await query(sql,args);}finally{release();}};
 const {app}=await import('../server/app.js');
-const {vmSign,verifyVM,usdCents,cashierURL,createVMCheckout}=await import('../server/lib/vmPay.js');
+const {vmSign,verifyVM,usdCents,cashierURL,createVMCheckout,parseVMCheckoutResponse}=await import('../server/lib/vmPay.js');
 const {TERMS_VERSION,publicMembershipPlan}=await import('../server/lib/membership.js');
 const {membershipBalance,expireUserLots}=await import('../server/lib/membershipCoins.js');
 const {withTransaction}=await import('../server/lib/helpers.js');
@@ -51,6 +51,14 @@ test('membership base plus bonus is explicit, validates quantities and preserves
  assert.equal(publicMembershipPlan({membershipCoins:13}).coins,13);
  assert.equal(publicMembershipPlan({membershipBaseCoins:10,membershipBonusCoins:-1}).coins,null);
  assert.equal(publicMembershipPlan({membershipBaseCoins:100000,membershipBonusCoins:1}).coins,null);
+});
+
+test('VM response parsing accepts JSON under HTML headers and separates paused billing from unknown results',async()=>{
+ const result=await parseVMCheckoutResponse(new Response(JSON.stringify({code:'00',orderNum:'probe-order',transID:'probe-txn',busContent:'https://cashier.allpayx.com/paybylink/index.html'}),{headers:{'Content-Type':'text/html; charset=utf-8'}}),'probe-order');
+ assert.equal(result.transID,'probe-txn');
+ await assert.rejects(parseVMCheckoutResponse(new Response('春节期间暂停计费，不便之处敬请谅解！'),'probe-order'),error=>error.definiteRejection===true&&error.code==='VM_GATEWAY_PAUSED');
+ await assert.rejects(parseVMCheckoutResponse(new Response('<html>temporary proxy error</html>',{status:502}),'probe-order'),error=>!error.definiteRejection);
+ await assert.rejects(parseVMCheckoutResponse(new Response(JSON.stringify({code:'U2',msg:'signature error'})),'probe-order'),error=>error.definiteRejection===true&&error.code==='VM_CREATE_REJECTED');
 });
 
 test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',async t=>{
@@ -155,6 +163,25 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal((await api('/membership/me',undefined,cookie)).data.memberships[0].status,'cancelled');
   assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,true);
   assert.equal(await membershipBalance(pool,'u_vm'),13);
+ });
+ await t.test('explicit gateway suspension closes an unpaid order without credit or automatic retry',async()=>{
+  const original=globalThis.fetch;let calls=0;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+   if(String(url).startsWith(origin))return original(url,options);
+   calls++;return new Response('春节期间暂停计费，不便之处敬请谅解！',{headers:{'Content-Type':'text/html; charset=utf-8'}});
+  });
+  const key='10000000-0000-4000-8000-000000000004';
+  const result=await api('/membership/checkout',{...body(),requestKey:key},cookie);
+  assert.equal(result.status,503);assert.equal(result.data.uncertain,false);
+  assert.match(result.data.msg,/暂停受理/);assert.equal(calls,1);
+  assert.equal((await pool.query('SELECT status FROM memberships WHERE user_id=$1 AND request_key=$2',['u_vm',key])).rows[0].status,'payment_failed');
+  assert.equal(await membershipBalance(pool,'u_vm'),13);
+  const audit=(await pool.query("SELECT detail FROM admin_audit WHERE action='vm-checkout-rejected'")).rows;
+  assert.equal(audit.at(-1).detail.code,'VM_GATEWAY_PAUSED');
+  const status=await api('/admin/system-status',undefined,admin);
+  assert.deepEqual(status.data.vmConfiguration,{credentialsConfigured:true,signatureConfigured:true,renewalCallbackConfigured:true});
+  assert.equal(JSON.stringify(status.data).includes('test-secret-only'),false);
+  t.mock.restoreAll();
  });
  await t.test('unknown creation result is never retried automatically',async()=>{
   const original=globalThis.fetch;let calls=0;

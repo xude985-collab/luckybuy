@@ -9,6 +9,32 @@ export function vmConfigured() {
     && process.env.VM_RENEWAL_MODE === 'original-order-new-transid');
 }
 
+export function vmConfigurationStatus(){
+  return {credentialsConfigured:!!(process.env.VM_CHANNEL_ID&&process.env.VM_SECRET_KEY),
+    signatureConfigured:process.env.VM_SIGN_ALGORITHM==='MD5',
+    renewalCallbackConfigured:process.env.VM_RENEWAL_MODE==='original-order-new-transid'};
+}
+
+function rejectedCheckout(code,httpStatus,publicMessage){
+  return Object.assign(new Error('VM checkout rejected'),{code,httpStatus,definiteRejection:true,publicMessage});
+}
+
+export async function parseVMCheckoutResponse(response,orderNum){
+  const text=await response.text();
+  let result;
+  try{result=JSON.parse(text.replace(/^\uFEFF/,'').trim());}catch{
+    if(/^春节期间暂停计费/.test(text.trim()))
+      throw rejectedCheckout('VM_GATEWAY_PAUSED',response.status,'收款渠道暂时暂停受理，请稍后再试');
+    throw new Error('VM returned an unrecognized checkout response');
+  }
+  if(!response.ok)throw new Error('VM checkout request failed');
+  if(result && typeof result.code==='string' && result.code!=='00')
+    throw rejectedCheckout('VM_CREATE_REJECTED',response.status,'收款渠道暂时无法创建订单，请稍后重试或联系客服');
+  if(result?.code!=='00'||result.orderNum!==orderNum||typeof result.transID!=='string'
+    || !/^[A-Za-z0-9_-]{1,128}$/.test(result.transID))throw new Error('VM checkout response mismatch');
+  return {transID:result.transID,url:cashierURL(result.busContent)};
+}
+
 export function vmSign(fields, secret) {
   if (!secret || !fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('Invalid VM signing input');
   const pairs = Object.keys(fields).filter(key => key !== 'sign').sort().map(key => {
@@ -64,9 +90,5 @@ export async function createVMCheckout({orderNum, email, ip, userAgent, frontUrl
     method:'POST', headers:{'Content-Type':'application/json; charset=UTF-8'}, body:JSON.stringify(fields),
     signal:AbortSignal.timeout(20000), redirect:'error',
   });
-  if (!response.ok) throw new Error('VM checkout request failed');
-  const result = await response.json();
-  if (result.code !== '00' || result.orderNum !== orderNum || typeof result.transID !== 'string'
-    || !/^[A-Za-z0-9_-]{1,128}$/.test(result.transID)) throw new Error('VM checkout response mismatch');
-  return {transID:result.transID, url:cashierURL(result.busContent)};
+  return parseVMCheckoutResponse(response,orderNum);
 }

@@ -666,7 +666,9 @@ async function loadSystemStatus(){
  const box=document.getElementById('system-status');if(!box)return;
  const r=await adminFetch('/api/admin/system-status');const d=await r.json();if(!d.ok){box.textContent='服务状态暂时无法读取';return;}
  if(d.databaseExpiresAt){document.getElementById('database-expiry').value=d.databaseExpiresAt;const notice=document.getElementById('database-expiry-notice');notice.textContent=`数据库到期日：${d.databaseExpiresAt}，剩余约 ${Math.max(0,d.daysRemaining)} 天。请在到期前续费或迁移；本机每日备份保存在项目的“本地恢复资料”。`;notice.style.color=d.daysRemaining<=7?'#b71c1c':'#663c00';}
- box.textContent=`数据库：${d.database?'正常':'不可用'}；信用卡支付：${d.payments?.stripe?'已配置':'未开通'}；PayPal：${d.payments?.paypal?'已配置':'未开通'}；邮件：${d.mail?'已配置，需实际收件验收':'未配置'}；短信注册：未开通。签到按北京时间零点刷新。`;
+ const vm=d.vmConfiguration;
+ const vmText=d.payments?.vm?'配置齐全，需实际支付验收':vm?.credentialsConfigured?'商户凭据已保存，待网关联调验证':'商户凭据待配置';
+ box.textContent=`数据库：${d.database?'正常':'不可用'}；VM收款：${vmText}；信用卡支付：${d.payments?.stripe?'已配置':'未开通'}；PayPal：${d.payments?.paypal?'已配置':'未开通'}；邮件：${d.mail?'已配置，需实际收件验收':'未配置'}；短信注册：未开通。签到按北京时间零点刷新。`;
 }
 
 function askFields(title,fields){return new Promise(resolve=>{
