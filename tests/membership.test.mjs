@@ -26,12 +26,12 @@ async function api(path,body,cookie=''){
  const raw=await response.text();let data;try{data=JSON.parse(raw);}catch{data=raw;}
  return {status:response.status,data,raw,cookie:response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};
 }
-const keys=['VM_CHANNEL_ID','VM_SECRET_KEY','VM_SIGN_ALGORITHM','VM_RENEWAL_MODE','MEMBERSHIP_COINS','SUPPORT_EMAIL','SUPPORT_SOCIAL'];
+const keys=['VM_CHANNEL_ID','VM_SECRET_KEY','VM_SIGN_ALGORITHM','VM_RENEWAL_MODE','MEMBERSHIP_COINS','MEMBERSHIP_BASE_COINS','MEMBERSHIP_BONUS_COINS','SUPPORT_EMAIL','SUPPORT_SOCIAL'];
 test.before(()=>{for(const key of keys)delete process.env[key];});
 test.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();await pool.end();});
-function configure(){Object.assign(process.env,{VM_CHANNEL_ID:'test-channel',VM_SECRET_KEY:'test-secret-only',VM_SIGN_ALGORITHM:'MD5',VM_RENEWAL_MODE:'original-order-new-transid',MEMBERSHIP_COINS:'10',SUPPORT_EMAIL:'support@test.invalid',SUPPORT_SOCIAL:'Test support account'});}
+function configure(){Object.assign(process.env,{VM_CHANNEL_ID:'test-channel',VM_SECRET_KEY:'test-secret-only',VM_SIGN_ALGORITHM:'MD5',VM_RENEWAL_MODE:'original-order-new-transid',MEMBERSHIP_BASE_COINS:'10',MEMBERSHIP_BONUS_COINS:'3',SUPPORT_EMAIL:'support@test.invalid',SUPPORT_SOCIAL:'Test support account'});}
 let cookie,admin,id;
-const body=()=>({requestKey:'10000000-0000-4000-8000-000000000001',termsVersion:TERMS_VERSION,agreeTerms:true,agreeRecurring:true});
+const body=()=>({requestKey:'10000000-0000-4000-8000-000000000001',termsVersion:TERMS_VERSION,planAmount:'9.99',planCoins:13,agreeTerms:true,agreeRecurring:true});
 const notification=(overrides={})=>{const fields={channelId:'test-channel',orderNum:id,transID:'txn-first',code:'00',msg:'success',orderAmount:'9.99',...overrides};fields.sign=vmSign(fields,process.env.VM_SECRET_KEY);return fields;};
 
 test('VM canonical signing, tampering and exact decimal amounts',()=>{
@@ -43,6 +43,14 @@ test('VM canonical signing, tampering and exact decimal amounts',()=>{
  assert.equal(usdCents('9.99'),999);assert.equal(usdCents('10'),1000);
  for(const value of ['9.990','1e2','-9.99','9.99USD',9.99])assert.throws(()=>usdCents(value));
  for(const value of ['http://cashier.allpayx.com/pay','https://evil.test/pay','https://cashier.allpayx.com.evil.test','https://x:secret@cashier.allpayx.com'])assert.throws(()=>cashierURL(value));
+});
+
+test('membership base plus bonus is explicit, validates quantities and preserves legacy totals',()=>{
+ const plan=publicMembershipPlan({membershipBaseCoins:10,membershipBonusCoins:3});
+ assert.equal(plan.baseCoins,10);assert.equal(plan.bonusCoins,3);assert.equal(plan.coins,13);assert.equal(plan.amount,'9.99');
+ assert.equal(publicMembershipPlan({membershipCoins:13}).coins,13);
+ assert.equal(publicMembershipPlan({membershipBaseCoins:10,membershipBonusCoins:-1}).coins,null);
+ assert.equal(publicMembershipPlan({membershipBaseCoins:100000,membershipBonusCoins:1}).coins,null);
 });
 
 test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',async t=>{
@@ -60,6 +68,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal((await api('/membership/checkout',body())).status,401);
   assert.equal((await api('/membership/checkout',{...body(),agreeRecurring:false},cookie)).status,400);
   assert.equal((await api('/membership/checkout',{...body(),termsVersion:'old'},cookie)).status,400);
+  assert.equal((await api('/membership/checkout',{...body(),planCoins:10},cookie)).status,409);
  });
  await t.test('checkout signs the actual 9.99 charge and same-order retries never create a second charge',async()=>{
   const original=globalThis.fetch;let calls=0;
@@ -88,8 +97,8 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
  await t.test('concurrent duplicate notifications credit once and acknowledge exact text 200',async()=>{
   const replies=await Promise.all([api('/wallet/vm-notify',notification()),api('/wallet/vm-notify',notification())]);
   for(const reply of replies){assert.equal(reply.status,200);assert.equal(reply.raw,'200');}
-  assert.equal(await membershipBalance(pool,'u_vm'),10);
-  assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,30);
+  assert.equal(await membershipBalance(pool,'u_vm'),13);
+  assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,33);
   assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='membership-grant'")).rows[0].n),1);
  });
@@ -98,18 +107,18 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   const p=await api('/admin/products',{name:'VM spend test',category:'cleaning',pricePerShare:1,totalShares:100,freeQuota:5},admin);product=p.data.id;
   const bought=await api('/wallet/buy',{productId:product,shares:3,useFree:false,requestKey:'vm-buy-request-001'},cookie);
   assert.equal(bought.data.ok,true,JSON.stringify(bought));
-  assert.equal(await membershipBalance(pool,'u_vm'),7);
+  assert.equal(await membershipBalance(pool,'u_vm'),10);
   assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
   const order=(await pool.query('SELECT * FROM orders WHERE id=$1',[bought.data.orderId])).rows[0];assert.equal(order.membership_coins,3);
   const reset=await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'VM refund test'},admin);assert.equal(reset.data.ok,true);
-  assert.equal(await membershipBalance(pool,'u_vm'),10);
+  assert.equal(await membershipBalance(pool,'u_vm'),13);
   assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
  });
  await t.test('a distinct renewal payment issues another lot; duplicate and failed renewals do not',async()=>{
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-renew-1'}))).raw,'200');
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-renew-1'}))).raw,'200');
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-failed',code:'U2',msg:'failed'}))).raw,'200');
-  assert.equal(await membershipBalance(pool,'u_vm'),20);
+  assert.equal(await membershipBalance(pool,'u_vm'),26);
   const sub=(await api('/membership/me',undefined,cookie)).data.memberships[0];assert.equal(sub.status,'active');
  });
  await t.test('expiration removes only unused member coins and an expired refund cannot become permanent money',async()=>{
@@ -119,7 +128,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   const reset=await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'VM expired refund test'},admin);assert.equal(reset.data.ok,true);
   assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,20);
   const expired=await withTransaction(async client=>{await client.query("SELECT id FROM users WHERE id='u_vm' FOR UPDATE");return expireUserLots(client,'u_vm');});
-  assert.equal(expired,17);
+  assert.equal(expired,23);
   assert.equal(await withTransaction(client=>expireUserLots(client,'u_vm')),0);
  });
  await t.test('users cancel only their own subscription; only admin records provider cancellation',async()=>{
@@ -132,7 +141,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   // Already charged money is honored even if its signed notification arrives after cancellation.
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-delayed-renewal'}))).raw,'200');
   assert.equal((await api('/membership/me',undefined,cookie)).data.memberships[0].status,'cancelled');
-  assert.equal(await membershipBalance(pool,'u_vm'),10);
+  assert.equal(await membershipBalance(pool,'u_vm'),13);
  });
  await t.test('unknown creation result is never retried automatically',async()=>{
   const original=globalThis.fetch;let calls=0;

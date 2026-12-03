@@ -693,7 +693,7 @@ async function saveDatabaseExpiry(){const r=await Store.saveConfig({databaseExpi
 
 async function loadMembershipAdmin(){
  const result=await Store.request('GET','/membership/plan');
- if(result.ok&&result.plan){const p=result.plan;document.getElementById('membership-coins').value=p.coins||'';document.getElementById('support-email').value=p.support.email||'';document.getElementById('support-social').value=p.support.social||'';}
+ if(result.ok&&result.plan){const p=result.plan;document.getElementById('membership-coins').value=p.baseCoins??p.coins??'';document.getElementById('membership-bonus').value=p.bonusCoins??0;document.getElementById('support-email').value=p.support.email||'';document.getElementById('support-social').value=p.support.social||'';}
  const requests=await Store.request('GET','/membership/admin/requests');
  const box=document.getElementById('membership-admin-requests');
  if(!requests.ok){box.textContent=requests.msg||'读取失败';return;}
@@ -712,6 +712,6 @@ async function loadMembershipAdmin(){
  if(!box.children.length)box.textContent='暂无待处理会员记录';
 }
 async function saveMembershipConfig(){
- const result=await Store.saveConfig({membershipCoins:Number(v('membership-coins')),supportEmail:v('support-email'),supportSocial:v('support-social')});
+ const result=await Store.saveConfig({membershipBaseCoins:Number(v('membership-coins')),membershipBonusCoins:Number(v('membership-bonus')),supportEmail:v('support-email'),supportSocial:v('support-social')});
  toast(result.msg|| (result.ok?'已保存':'保存失败'));if(result.ok)await loadMembershipAdmin();
 }

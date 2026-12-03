@@ -85,6 +85,12 @@ router.post('/config', requireAdmin, async (req, res, next) => {
                      'recentBuysHours', 'winnersHours', 'showcaseHours', 'drawDelay'];
     const entries=[];
     if(req.body.membershipCoins!=null)entries.push(['membershipCoins',String(integer(req.body.membershipCoins,'每期会员金币',1,100000))]);
+    if(req.body.membershipBaseCoins!=null || req.body.membershipBonusCoins!=null){
+      const base=integer(req.body.membershipBaseCoins,'会员基础金币',1,100000);
+      const bonus=integer(req.body.membershipBonusCoins??0,'会员赠送金币',0,99999);
+      if(base+bonus>100000)throw bad('会员总到账金币不能超过100000');
+      entries.push(['membershipBaseCoins',String(base)],['membershipBonusCoins',String(bonus)],['membershipCoins',String(base+bonus)]);
+    }
     if(req.body.supportEmail!=null){
       const email=String(req.body.supportEmail).trim();
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)throw bad('请输入有效的客服邮箱');

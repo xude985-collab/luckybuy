@@ -691,7 +691,7 @@ for (const detail of [false, true]) {
  });
 }
 
-const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:10,validDays:30,termsVersion:'2026-12-03-v1',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
+const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:13,baseCoins:10,bonusCoins:3,validDays:30,termsVersion:'2026-12-03-v1',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
 async function mockMembership(page, options={}) {
  await page.route('**/api/membership/plan',r=>r.fulfill({json:{ok:true,plan:{...memberPlan,...options.plan}}}));
  await page.route('**/api/membership/me',r=>r.fulfill({json:{ok:true,memberships:options.memberships||[],balance:options.balance||0,lots:options.lots||[]}}));
@@ -703,6 +703,7 @@ for (const width of [390,768,1440]) {
   await page.goto('/recharge.html');
   const box=page.locator('#membership-app'),pay=page.locator('#membership-pay');
   await expect(box).toContainText('$9.99');await expect(box).toContainText('30 天');
+  await expect(box.locator('.membership-coin-breakdown')).toHaveText('基础 10 个金币 + 赠送 3 个金币 = 总到账 13 个会员金币');
   await expect(box.locator('a[href="terms.html"]')).toBeVisible();
   await expect(box.getByRole('link',{name:'support@test.invalid',exact:true})).toBeVisible();
   await expect(pay).toBeDisabled();
@@ -713,13 +714,14 @@ for (const width of [390,768,1440]) {
   await pay.click();
   await expect(page.locator('#toast')).toHaveText('模拟支付，未扣款');
   expect(requests).toBe(1);expect(payload.agreeTerms).toBe(true);expect(payload.agreeRecurring).toBe(true);expect(payload.termsVersion).toBe(memberPlan.termsVersion);
+  expect(payload.planCoins).toBe(13);expect(payload.planAmount).toBe('9.99');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/membership-${width}.png`,fullPage:true});
   await page.goto('/index.html');
   await expect(page.locator('.commerce-notice')).toContainText('support@test.invalid');
   await expect(page.locator('.commerce-notice')).toContainText('@test_support');
   await page.getByRole('link',{name:'服务条款',exact:true}).click();
-  await expect(page.locator('.terms-page')).toContainText('每期 10 枚');
+  await expect(page.locator('.terms-page')).toContainText('每期 13 枚');
   await expect(page.locator('.terms-page')).toContainText('取消订阅');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  });

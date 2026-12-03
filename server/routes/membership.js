@@ -22,6 +22,8 @@ router.post('/checkout',requireAuth,async(req,res,next)=>{
     if (!plan.available) throw bad('会员订阅暂未开通，请稍后再来',503);
     if (req.body?.termsVersion!==TERMS_VERSION || req.body?.agreeTerms!==true || req.body?.agreeRecurring!==true)
       throw bad('请阅读用户协议，并确认每月9.99美元的订阅及30天金币有效期');
+    if(req.body.planAmount!==plan.amount || req.body.planCoins!==plan.coins)
+      throw bad('会员套餐内容已更新，请刷新并重新确认金额和到账金币',409);
     const key=req.body?.requestKey;
     if(typeof key!=='string'||!/^[-a-f0-9]{36}$/i.test(key))throw bad('支付请求编号无效');
     const existing=await withTransaction(async client=>{

@@ -5,14 +5,22 @@ import {vmConfigured, verifyVM, usdCents} from './vmPay.js';
 
 export const TERMS_VERSION = '2026-12-03-v1';
 export function publicMembershipPlan(config = {}) {
-  const coins = Number(process.env.MEMBERSHIP_COINS || config.membershipCoins || 0);
+  const hasEnvironmentPlan = !!(process.env.MEMBERSHIP_BASE_COINS || process.env.MEMBERSHIP_COINS);
+  const hasBreakdown = hasEnvironmentPlan ? !!process.env.MEMBERSHIP_BASE_COINS : config.membershipBaseCoins != null;
+  const baseCoins = Number(hasEnvironmentPlan
+    ? process.env.MEMBERSHIP_BASE_COINS || process.env.MEMBERSHIP_COINS
+    : config.membershipBaseCoins ?? config.membershipCoins ?? 0);
+  const bonusCoins = hasBreakdown ? Number(hasEnvironmentPlan ? process.env.MEMBERSHIP_BONUS_COINS || 0 : config.membershipBonusCoins ?? 0) : 0;
+  const coins = baseCoins + bonusCoins;
   const email = String(process.env.SUPPORT_EMAIL || config.supportEmail || '');
   const social = String(process.env.SUPPORT_SOCIAL || config.supportSocial || '');
-  const validCoins = Number.isSafeInteger(coins) && coins > 0 && coins <= 100000;
+  const validCoins = Number.isSafeInteger(baseCoins) && baseCoins > 0
+    && Number.isSafeInteger(bonusCoins) && bonusCoins >= 0 && Number.isSafeInteger(coins) && coins <= 100000;
   const emailReady = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const contactReady = emailReady && social.trim().length>0;
   return {id:'monthly-999',name:'会员套餐包',amount:'9.99',currency:'USD',billing:'monthly',
-    coins:validCoins?coins:null,validDays:30,termsVersion:TERMS_VERSION,
+    coins:validCoins?coins:null,baseCoins:validCoins?baseCoins:null,bonusCoins:validCoins?bonusCoins:null,
+    validDays:30,termsVersion:TERMS_VERSION,
     available:vmConfigured() && validCoins && contactReady,
     support:{email:emailReady?email:'',social:social.trim()}};
 }

@@ -11,6 +11,12 @@ const Membership = (() => {
   function paintPublic() {
     document.querySelectorAll('[data-membership-support]').forEach(el=>{el.innerHTML=supportHTML();});
     document.querySelectorAll('[data-membership-coins]').forEach(el=>{el.textContent=plan?.coins==null?'以支付前展示并确认的套餐数量为准（暂未开放）':String(plan.coins)+' 枚';});
+    document.querySelectorAll('[data-membership-breakdown]').forEach(el=>{el.textContent=coinBreakdown();});
+  }
+  function coinBreakdown(){
+    if(plan?.coins==null)return '本套餐暂未开放订阅。';
+    const base=Number(plan.baseCoins??plan.coins),bonus=Number(plan.bonusCoins||0);
+    return `基础 ${base} 个金币 + 赠送 ${bonus} 个金币 = 总到账 ${Number(plan.coins)} 个会员金币`;
   }
   const ready=Store.request('GET','/membership/plan').then(result=>{
     if(result.ok&&result.plan)plan=result.plan;
@@ -61,7 +67,7 @@ const Membership = (() => {
     let key=sessionStorage.getItem(storageKey);
     if(!key){key=crypto.randomUUID();sessionStorage.setItem(storageKey,key);}
     try{
-      const result=await Store.request('POST','/membership/checkout',{requestKey:key,termsVersion:plan.termsVersion,agreeTerms:true,agreeRecurring:true});
+      const result=await Store.request('POST','/membership/checkout',{requestKey:key,termsVersion:plan.termsVersion,planAmount:plan.amount,planCoins:plan.coins,agreeTerms:true,agreeRecurring:true});
       if(result.ok&&result.url){location.href=result.url;return;}
       toast(result.msg||'支付订单创建失败，请联系客服核对');
       await loadState();
@@ -77,6 +83,7 @@ const Membership = (() => {
     await ready;
     box.innerHTML=`<div class="membership-heading"><div><p class="membership-eyebrow">月度会员</p><h2>会员套餐包</h2></div><p class="membership-price">$9.99<span> / 月</span></p></div>
       <p>${plan?.coins==null?'本套餐暂未开放订阅。':`首期及每次月度续费支付成功后，发放 <b>${Number(plan.coins)} 枚会员金币</b>。`}</p>
+      <p class="membership-coin-breakdown"><strong>${esc(coinBreakdown())}</strong></p>
       <p>每期金币自到账起有效 30 天，未使用部分到期自动清零，不结转。充值金币、原免费金币不会因此清零。</p>
       <p>通过 VM 收银台支付并授权月度续费；取消续费、投诉及退费请联系下方客服。</p>
       <details class="membership-agreement"><summary>支付前阅读《用户协议》及订阅规则</summary><p>每月收取 USD 9.99。每期支付成功后才发币，失败不发币；重复通知不会重复发币。会员金币优先使用，满30天清除本期未用余额。取消续费不改变已发金币的原有效期。</p><p>可在会员记录提交取消申请，或向客服邮箱提出取消续费。客服需在支付平台完成取消并确认生效，提交申请不代表授权已解除。退款请提供订单号，由客服核对支付及使用记录处理。</p><a href="terms.html#membership" target="_blank" rel="noopener">阅读完整用户协议与服务条款</a></details>
