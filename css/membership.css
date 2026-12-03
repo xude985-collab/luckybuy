@@ -1,5 +1,7 @@
 .membership-panel,.commerce-notice,.terms-page{box-sizing:border-box;background:#fff;border:1px solid #ffe0c4;border-radius:14px;padding:24px;margin:20px auto;line-height:1.7;overflow-wrap:anywhere}
 .membership-panel{max-width:900px}
+.site-support-footer{padding:28px 16px 100px;text-align:center;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.site-support-footer a{color:var(--brand-dark)}
 .membership-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .membership-heading h2{margin:0;font-size:24px}.membership-eyebrow{color:var(--brand-dark);margin:0;font-size:14px}
 .membership-price{font-size:32px;font-weight:700;color:var(--brand-dark);margin:0}.membership-price span{font-size:16px;font-weight:400}

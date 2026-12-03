@@ -58,6 +58,15 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
  const hash=(await pool.query("SELECT pass_hash FROM users WHERE id='u_admin'")).rows[0].pass_hash;
  await pool.query("INSERT INTO users(id,account,account_type,name,pass_hash,invite_code,paid_balance,free_balance,created_at) VALUES('u_vm','vm@test.invalid','email','VM tester',$1,'VMTEST',20,5,1)",[hash]);
  cookie=(await api('/auth/login',{account:'vm@test.invalid',password:'test-admin-password'})).cookie;
+ await t.test('first recharge is enforced per account by the server, not by balance or hidden controls',async()=>{
+  assert.equal((await api('/wallet/recharge-access')).status,401);
+  assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,false);
+  assert.equal((await api('/wallet/recharge',{amount:100,method:'stripe'},cookie)).status,409);
+  await api('/admin/test-recharge',{account:'vm@test.invalid',amount:100,requestKey:'20000000-0000-4000-8000-000000000001'},admin);
+  assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,false);
+  // Remove only this test fixture's credit so subsequent balance assertions stay meaningful.
+  await pool.query("UPDATE users SET paid_balance=20 WHERE id='u_vm'");
+ });
  await t.test('missing merchant setup disables checkout without creating any payment',async()=>{
   assert.equal(publicMembershipPlan().available,false);
   assert.equal((await api('/membership/checkout',body(),cookie)).status,503);
@@ -87,6 +96,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal((await api('/membership/checkout',body(),cookie)).data.replayed,true);
   assert.equal((await api('/membership/checkout',{...body(),requestKey:'10000000-0000-4000-8000-000000000002'},cookie)).status,409);
   assert.equal(calls,1);
+  assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,false);
   t.mock.restoreAll();
  });
  await t.test('forged callbacks, wrong merchant/amount/initial transaction cannot credit',async()=>{
@@ -98,6 +108,8 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   const replies=await Promise.all([api('/wallet/vm-notify',notification()),api('/wallet/vm-notify',notification())]);
   for(const reply of replies){assert.equal(reply.status,200);assert.equal(reply.raw,'200');}
   assert.equal(await membershipBalance(pool,'u_vm'),13);
+  assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,true);
+  assert.equal((await api('/wallet/recharge-access',undefined,admin)).data.unlocked,false);
   assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,33);
   assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='membership-grant'")).rows[0].n),1);
@@ -141,6 +153,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   // Already charged money is honored even if its signed notification arrives after cancellation.
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-delayed-renewal'}))).raw,'200');
   assert.equal((await api('/membership/me',undefined,cookie)).data.memberships[0].status,'cancelled');
+  assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,true);
   assert.equal(await membershipBalance(pool,'u_vm'),13);
  });
  await t.test('unknown creation result is never retried automatically',async()=>{

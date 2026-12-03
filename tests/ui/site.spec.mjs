@@ -11,6 +11,7 @@ async function mockAPI(page, options = {}) {
     const data = {
       '/auth/me': { user: options.guest ? null : (options.user || user) },
       '/wallet': { paidBalance: 100, freeBalance: 10, tx: [] },
+      '/wallet/recharge-access': {unlocked:options.rechargeUnlocked!==false},
       '/wallet/orders': { orders: [order] },
       '/wallet/checkin-status': { checkedIn: false, streak: 0 },
       '/wallet/packages': { methods:{stripe:true,paypal:true}, packages: [{ amount: 10, bonus: 1 }, { amount: 50, bonus: 5 }] },
@@ -695,6 +696,7 @@ const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:13
 async function mockMembership(page, options={}) {
  await page.route('**/api/membership/plan',r=>r.fulfill({json:{ok:true,plan:{...memberPlan,...options.plan}}}));
  await page.route('**/api/membership/me',r=>r.fulfill({json:{ok:true,memberships:options.memberships||[],balance:options.balance||0,lots:options.lots||[]}}));
+ await page.route('**/api/wallet/recharge-access',r=>r.fulfill({json:{ok:true,unlocked:options.unlocked===true}}));
 }
 
 for (const width of [390,768,1440]) {
@@ -702,10 +704,9 @@ for (const width of [390,768,1440]) {
   await page.setViewportSize({width,height:900});await mockAPI(page);await mockMembership(page);
   await page.goto('/recharge.html');
   const box=page.locator('#membership-app'),pay=page.locator('#membership-pay');
-  await expect(box).toContainText('$9.99');await expect(box).toContainText('30 天');
-  await expect(box.locator('.membership-coin-breakdown')).toHaveText('基础 10 个金币 + 赠送 3 个金币 = 总到账 13 个会员金币');
+  await expect(box).toContainText('$9.99');await expect(box).toContainText('每月 $9.99 自动续费');
+  await expect(box).toContainText('送 3 个金币，总到账 13 个金币');
   await expect(box.locator('a[href="terms.html"]')).toBeVisible();
-  await expect(box.getByRole('link',{name:'support@test.invalid',exact:true})).toBeVisible();
   await expect(pay).toBeDisabled();
   await page.locator('#membership-agree').check();await expect(pay).toBeDisabled();
   await page.locator('#membership-recurring').check();await expect(pay).toBeEnabled();
@@ -718,9 +719,10 @@ for (const width of [390,768,1440]) {
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/membership-${width}.png`,fullPage:true});
   await page.goto('/index.html');
-  await expect(page.locator('.commerce-notice')).toContainText('support@test.invalid');
-  await expect(page.locator('.commerce-notice')).toContainText('@test_support');
-  await page.getByRole('link',{name:'服务条款',exact:true}).click();
+  await expect(page.locator('.commerce-notice')).toHaveCount(0);
+  await expect(page.locator('.site-support-footer')).toContainText('support@test.invalid');
+  await expect(page.locator('.site-support-footer')).not.toContainText('$9.99');
+  await page.goto('/terms.html');
   await expect(page.locator('.terms-page')).toContainText('每期 13 枚');
   await expect(page.locator('.terms-page')).toContainText('取消订阅');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -755,6 +757,25 @@ test('未配置会员收款不允许付款，取消申请显示待平台确认',
   await mockMembership(page,{memberships:[{id:'mb_test',status:'cancel_requested',coins_per_period:10}]});
   await r.fulfill({json:{ok:true,msg:'取消申请已记录，待支付平台确认'}});
  });
+ await page.getByText('查看充值记录',{exact:true}).click();
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'申请取消续费',exact:true}).click();
  await expect(page.locator('#membership-state')).toContainText('等待支付平台确认');
+});
+
+test('首次只显示固定充值，成功付款后的账号才显示其他套餐和自定义金额',async({page})=>{
+ await mockAPI(page,{rechargeUnlocked:false});await mockMembership(page);
+ await page.goto('/recharge.html');
+ await expect(page.getByRole('heading',{name:'首次充值',exact:true})).toBeVisible();
+ await expect(page.locator('#membership-app')).toContainText('总到账 13 个金币');
+ await expect(page.locator('#custom-amt')).toHaveCount(0);
+ await expect(page.locator('.pkg-grid')).toHaveCount(0);
+ await expect(page.locator('#test-credit')).toHaveCount(0);
+ await expect(page.locator('.pay-methods')).toHaveCount(0);
+ await mockMembership(page,{unlocked:true,memberships:[{id:'mb_first',status:'cancelled',last_paid_at:Date.now(),coins_per_period:13}]});
+ await page.reload();
+ await expect(page.locator('#custom-amt')).toBeVisible();
+ await expect(page.locator('.pkg-grid')).toBeVisible();
+ await expect(page.locator('#membership-app')).toBeHidden();
+ await page.locator('#custom-amt').fill('87');
+ await expect(page.locator('.recharge-btn')).toContainText('$87');
 });

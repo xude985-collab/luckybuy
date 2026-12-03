@@ -99,7 +99,7 @@ test('integrated money/account/fulfillment workflows on isolated PostgreSQL',asy
   assert.equal((await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'测试拒绝'},adminCookie)).status,400);
  });
  await t.test('unconfigured payment does not create a recharge',async()=>{
-  assert.equal((await api('/wallet/recharge',{amount:10,method:'stripe'},userCookie)).status,503);
+  assert.equal((await api('/wallet/recharge',{amount:10,method:'stripe'},userCookie)).status,409);
   assert.equal(Number((await pool.query('SELECT COUNT(*) AS n FROM recharges')).rows[0].n),0);
  });
  await t.test('invalid settings roll back as a unit',async()=>{

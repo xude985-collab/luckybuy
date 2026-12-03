@@ -17,7 +17,7 @@ export function publicMembershipPlan(config = {}) {
   const validCoins = Number.isSafeInteger(baseCoins) && baseCoins > 0
     && Number.isSafeInteger(bonusCoins) && bonusCoins >= 0 && Number.isSafeInteger(coins) && coins <= 100000;
   const emailReady = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const contactReady = emailReady && social.trim().length>0;
+  const contactReady = emailReady;
   return {id:'monthly-999',name:'会员套餐包',amount:'9.99',currency:'USD',billing:'monthly',
     coins:validCoins?coins:null,baseCoins:validCoins?baseCoins:null,bonusCoins:validCoins?bonusCoins:null,
     validDays:30,termsVersion:TERMS_VERSION,

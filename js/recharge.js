@@ -8,6 +8,14 @@ let testCreditAccount = '';
 let testCreditUserId = '';
 let testUsersPromise = null;
 let methods={stripe:false,paypal:false};
+let rechargeUnlocked=false;
+let rechargeAccessFailed=false;
+
+async function refreshRechargeAccess(){
+  const result=await Store.request('GET','/wallet/recharge-access');
+  rechargeAccessFailed=!result.ok;
+  rechargeUnlocked=result.ok&&result.unlocked===true;
+}
 
 function renderResult() {
   const result = param('result');
@@ -69,6 +77,12 @@ function render() {
 
   const u = Store.currentUser();
   const app = document.getElementById('recharge-app');
+  if(rechargeAccessFailed){
+    app.innerHTML='<p role="status">充值状态暂时无法读取，请重试。</p><button class="btn ghost" id="retry-recharge-access">重新加载</button>';
+    document.getElementById('retry-recharge-access').onclick=async()=>{await refreshRechargeAccess();render();};
+    return;
+  }
+  if(!rechargeUnlocked){app.replaceChildren();return;}
 
   const pkgCards = packages.map(p => {
     const active = selectedAmount === p.amount ? 'active' : '';
@@ -132,7 +146,7 @@ function render() {
 
     <button class="btn block recharge-btn" onclick="doPay()" ${selectedAmount < 1 || !methods[selectedMethod] || paying ? 'disabled' : ''}>
       立即支付 ${selectedAmount > 0 ? '$' + selectedAmount : ''}
-    </button><section style="margin-top:24px"><h3>充值记录</h3><div id="recharge-history">读取中…</div></section>`;
+    </button><p><a href="recharge.html?view=subscription#membership-app">管理自动续费</a> · <a href="terms.html">用户协议</a></p><section style="margin-top:24px"><h3>充值记录</h3><div id="recharge-history">读取中…</div></section>`;
   loadRechargeHistory();
   if(u.isAdmin)loadTestCreditUsers();
 }
@@ -194,6 +208,7 @@ async function doPay() {
 
 onReady(async () => {
   renderTopbar('home');
+  await refreshRechargeAccess();
   if (param('result')) { render(); return; }
   packages = await Store.getPackages();
   methods=Store.paymentMethods();
@@ -204,6 +219,7 @@ onReady(async () => {
   }
   render();
 });
+window.addEventListener('first-recharge-complete',async()=>{await refreshRechargeAccess();if(!param('result'))render();});
 
 async function loadRechargeHistory(){
  const box=document.getElementById('recharge-history');if(!box)return;

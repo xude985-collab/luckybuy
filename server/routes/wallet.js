@@ -13,8 +13,13 @@ import {paymentMethods} from '../lib/paymentStatus.js';
 import {reconcilePayment} from '../lib/reconcilePayments.js';
 import {bad} from '../lib/operations.js';
 import { membershipBalance, consumeMembershipCoins } from '../lib/membershipCoins.js';
+import {rechargeAccess} from '../lib/rechargeAccess.js';
 const router = express.Router();
 router.use(attachUser);
+
+router.get('/recharge-access',requireAuth,async(req,res,next)=>{
+  try{res.json({ok:true,unlocked:await rechargeAccess(req.user.id)});}catch(e){next(e);}
+});
 
 // 我的钱包概览
 router.get('/', requireAuth, async (req, res, next) => {
@@ -224,6 +229,7 @@ router.get('/packages', async (req, res, next) => {
 router.post('/recharge', requireAuth, async (req, res, next) => {
   let rid;
   try {
+    if(!await rechargeAccess(req.user.id))throw bad('请先完成首次固定金额充值，再选择其他充值金额',409);
     const amount = Number(req.body?.amount);
     if(!Number.isSafeInteger(amount))throw bad('充值金额必须为整数');
     const method = req.body?.method || 'stripe';
