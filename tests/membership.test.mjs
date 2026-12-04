@@ -28,7 +28,7 @@ async function api(path,body,cookie=''){
 const keys=['VM_CHANNEL_ID','VM_SECRET_KEY','VM_SIGN_ALGORITHM','VM_RENEWAL_MODE','MEMBERSHIP_COINS','MEMBERSHIP_BASE_COINS','MEMBERSHIP_BONUS_COINS','SUPPORT_EMAIL','SUPPORT_SOCIAL'];
 test.before(()=>{for(const key of keys)delete process.env[key];});
 test.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();await pool.end();});
-function configure(){Object.assign(process.env,{VM_CHANNEL_ID:'test-channel',VM_SECRET_KEY:'test-secret-only',VM_SIGN_ALGORITHM:'MD5',VM_RENEWAL_MODE:'original-order-new-transid',MEMBERSHIP_BASE_COINS:'10',MEMBERSHIP_BONUS_COINS:'3',SUPPORT_EMAIL:'support@test.invalid',SUPPORT_SOCIAL:'Test support account'});}
+function configure(){Object.assign(process.env,{VM_CHANNEL_ID:'test-channel',VM_SECRET_KEY:'test-secret-only',MEMBERSHIP_BASE_COINS:'10',MEMBERSHIP_BONUS_COINS:'3',SUPPORT_EMAIL:'support@test.invalid',SUPPORT_SOCIAL:'Test support account'});}
 let cookie,admin,id;
 const body=()=>({requestKey:'10000000-0000-4000-8000-000000000001',termsVersion:TERMS_VERSION,planAmount:'9.99',planCoins:13,agreeTerms:true,agreeRecurring:true});
 const notification=(overrides={})=>{const fields={channelId:'test-channel',orderNum:id,transID:'txn-first',code:'00',msg:'success',orderAmount:'9.99',...overrides};fields.sign=vmSign(fields,process.env.VM_SECRET_KEY);return fields;};
@@ -41,7 +41,7 @@ test('VM canonical signing, tampering and exact decimal amounts',()=>{
  assert.equal(verifyVM({...fields,sign:expected},''),false);
  assert.equal(usdCents('9.99'),999);assert.equal(usdCents('10'),1000);
  for(const value of ['9.990','1e2','-9.99','9.99USD',9.99])assert.throws(()=>usdCents(value));
- for(const value of ['http://cashier.allpayx.com/pay','https://evil.test/pay','https://cashier.allpayx.com.evil.test','https://x:secret@cashier.allpayx.com'])assert.throws(()=>cashierURL(value));
+ for(const value of ['http://cashier.allpayx.com/pay','http://www.icashhk.com/pay','https://evil.test/pay','https://www.icashhk.com.evil.test/pay','https://cashier.allpayx.com.evil.test','https://x:secret@cashier.allpayx.com','https://www.icashhk.com:8443/pay'])assert.throws(()=>cashierURL(value));
 });
 
 test('membership base plus bonus is explicit, validates quantities and preserves legacy totals',()=>{
@@ -90,6 +90,12 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   configure();
  });
  await t.test('checkout requires explicit versioned consent and own authenticated account',async()=>{
+  process.env.VM_SIGN_ALGORITHM='SHA256';
+  assert.equal((await api('/membership/checkout',body(),cookie)).status,503);
+  delete process.env.VM_SIGN_ALGORITHM;
+  process.env.VM_RENEWAL_MODE='unsupported';
+  assert.equal((await api('/membership/checkout',body(),cookie)).status,503);
+  delete process.env.VM_RENEWAL_MODE;
   assert.equal((await api('/membership/checkout',body())).status,401);
   assert.equal((await api('/membership/checkout',{...body(),agreeRecurring:false},cookie)).status,400);
   assert.equal((await api('/membership/checkout',{...body(),termsVersion:'old'},cookie)).status,400);
@@ -105,10 +111,10 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
    assert.equal(fields.goodsName,'Lucky Buy Monthly Coin Recharge');assert.equal(verifyVM(fields,'test-secret-only'),true);
    assert.equal(new URL(fields.frontUrl).hostname,'luckybuy.vip');
    assert.equal(/[#+&]/.test(fields.detailInfo),false);
-   return Response.json({code:'00',orderNum:fields.orderNum,transID:'txn-first',busContent:'https://cashier.allpayx.com/paybylink/index.html?test=1'});
+   return Response.json({code:'00',orderNum:fields.orderNum,transID:'txn-first',busContent:'https://www.icashhk.com/paybylink/index.html?test=1'});
   });
   const result=await api('/membership/checkout',body(),cookie);assert.equal(result.status,200,JSON.stringify(result));id=result.data.membershipId;
-  assert.ok(result.data.url.startsWith('https://cashier.allpayx.com/'));
+  assert.ok(result.data.url.startsWith('https://www.icashhk.com/'));
   assert.equal((await api('/membership/checkout',body(),cookie)).data.replayed,true);
   assert.equal((await api('/membership/checkout',{...body(),requestKey:'10000000-0000-4000-8000-000000000002'},cookie)).status,409);
   assert.equal(calls,1);

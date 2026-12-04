@@ -1,18 +1,17 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 
-// V1.1 gives the canonical string, but does not name its hash algorithm.
-// Require the merchant/provider to confirm MD5 before enabling live checkout.
+// MD5 was accepted by the live gateway. Use the supported protocol by default;
+// explicit, unsupported overrides must still prevent checkout.
 export function vmConfigured() {
-  return !!(process.env.VM_CHANNEL_ID && process.env.VM_SECRET_KEY
-    && process.env.VM_SIGN_ALGORITHM === 'MD5'
-    && process.env.VM_RENEWAL_MODE === 'original-order-new-transid');
+  const status=vmConfigurationStatus();
+  return status.credentialsConfigured && status.signatureConfigured && status.renewalCallbackConfigured;
 }
 
 export function vmConfigurationStatus(){
   return {credentialsConfigured:!!(process.env.VM_CHANNEL_ID&&process.env.VM_SECRET_KEY),
-    signatureConfigured:process.env.VM_SIGN_ALGORITHM==='MD5',
-    renewalCallbackConfigured:process.env.VM_RENEWAL_MODE==='original-order-new-transid'};
+    signatureConfigured:(process.env.VM_SIGN_ALGORITHM||'MD5')==='MD5',
+    renewalCallbackConfigured:(process.env.VM_RENEWAL_MODE||'original-order-new-transid')==='original-order-new-transid'};
 }
 
 function rejectedCheckout(code,httpStatus,publicMessage){
@@ -60,6 +59,8 @@ export function usdCents(value) {
 export function cashierURL(value) {
   const url = new URL(value);
   const hosts = (process.env.VM_CASHIER_HOSTS || 'cashier.allpayx.com').split(',').map(s => s.trim());
+  // The current gateway also serves its cashier from its own official HTTPS host.
+  hosts.push('www.icashhk.com');
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !hosts.includes(url.hostname)) throw new Error('Untrusted VM cashier URL');
   return url.href;
 }
