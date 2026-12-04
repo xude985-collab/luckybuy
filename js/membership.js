@@ -65,8 +65,8 @@ const Membership = (() => {
     if(paying)return;
     if(!plan?.available){toast('会员订阅暂未开通');return;}
     if(!requireLogin())return;
-    const agree=document.getElementById('membership-agree'),recurring=document.getElementById('membership-recurring');
-    if(!agree?.checked||!recurring?.checked){toast('请先阅读用户协议并确认月度续费规则');return;}
+    const agree=document.getElementById('membership-agree');
+    if(!agree?.checked){toast('请先阅读用户协议并确认月度续费规则');return;}
     paying=true;const button=document.getElementById('membership-pay');button.disabled=true;button.textContent='正在创建支付订单…';
     const storageKey='lb-vm-membership-'+Store.currentUser().id;
     let key=sessionStorage.getItem(storageKey);
@@ -81,7 +81,7 @@ const Membership = (() => {
   function updateButton(){
     const button=document.getElementById('membership-pay');
     const blocked=(state?.memberships||[]).some(s=>['pending','active','cancel_requested'].includes(s.status));
-    if(button)button.disabled=paying||blocked||!plan?.available||!document.getElementById('membership-agree')?.checked||!document.getElementById('membership-recurring')?.checked;
+    if(button)button.disabled=paying||blocked||!plan?.available||!document.getElementById('membership-agree')?.checked;
   }
   async function mount(){
     const box=document.getElementById('membership-app');if(!box)return;
@@ -98,8 +98,7 @@ const Membership = (() => {
     }
     box.innerHTML=`<div class="membership-heading"><div><h2>首次充值</h2></div><p class="membership-price">$${esc(plan?.amount||'9.99')}</p></div>
       <p>${plan?.coins==null?'充值暂未开放。':`充值 <b>$${esc(plan.amount)}</b>，送 <b>${Number(plan.bonusCoins||0)} 个金币</b>，总到账 <b>${Number(plan.coins)} 个金币</b>。`}</p>
-      <label class="membership-check"><input id="membership-agree" type="checkbox">我已阅读并同意 <a href="terms.html" target="_blank" rel="noopener">《用户协议》</a>。</label>
-      <label class="membership-check"><input id="membership-recurring" type="checkbox">我同意首次支付 $${esc(plan?.amount||'9.99')}，此后每月 $${esc(plan?.amount||'9.99')} 自动续费，直至取消生效。</label>
+      <label class="membership-check"><input id="membership-agree" type="checkbox">同意 <a href="terms.html" target="_blank" rel="noopener">《用户协议》</a> 及 $${esc(plan?.amount||'9.99')}/月自动续费，可取消。</label>
       <button id="membership-pay" class="btn" disabled>确认充值 $${esc(plan?.amount||'9.99')}</button><p id="membership-availability" role="status">${plan?.available?'':'支付暂未开通'}</p>
       <details><summary>查看充值记录</summary><div id="membership-state" aria-live="polite">正在读取记录…</div><button class="btn ghost" id="membership-refresh">刷新记录</button></details>`;
     paintPublic();

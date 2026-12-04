@@ -700,18 +700,23 @@ async function mockMembership(page, options={}) {
 }
 
 for (const width of [390,768,1440]) {
- test(`会员支付前展示9.99月费、有效期、协议及客服，双重主动同意后才允许支付 ${width}px`,async({page})=>{
+ test(`会员支付将月费与协议合并为一次明确主动确认 ${width}px`,async({page})=>{
   await page.setViewportSize({width,height:900});await mockAPI(page);await mockMembership(page);
   await page.goto('/recharge.html');
   const box=page.locator('#membership-app'),pay=page.locator('#membership-pay');
-  await expect(box).toContainText('$9.99');await expect(box).toContainText('每月 $9.99 自动续费');
+  await expect(box).toContainText('$9.99/月自动续费，可取消');
+  await expect(box.locator('input[type="checkbox"]')).toHaveCount(1);
+  await expect(box.locator('#membership-recurring')).toHaveCount(0);
+  await expect(box).not.toContainText('我同意首次支付');
   await expect(box).toContainText('送 3 个金币，总到账 13 个金币');
   await expect(box.locator('a[href="terms.html"]')).toBeVisible();
   await expect(pay).toBeDisabled();
-  await page.locator('#membership-agree').check();await expect(pay).toBeDisabled();
-  await page.locator('#membership-recurring').check();await expect(pay).toBeEnabled();
   let requests=0,payload;
   await page.route('**/api/membership/checkout',async r=>{requests++;payload=r.request().postDataJSON();return r.fulfill({status:503,json:{ok:false,msg:'模拟支付，未扣款'}});});
+  await page.evaluate(()=>Membership.pay());expect(requests).toBe(0);
+  await page.locator('#membership-agree').check();await expect(pay).toBeEnabled();
+  await page.locator('#membership-agree').uncheck();await expect(pay).toBeDisabled();
+  await page.locator('#membership-agree').check();await expect(pay).toBeEnabled();
   await pay.click();
   await expect(page.locator('#toast')).toHaveText('模拟支付，未扣款');
   expect(requests).toBe(1);expect(payload.agreeTerms).toBe(true);expect(payload.agreeRecurring).toBe(true);expect(payload.termsVersion).toBe(memberPlan.termsVersion);
@@ -735,7 +740,7 @@ test('会员支付跳转VM收银台，支付回跳参数不能伪造到账',asyn
  await page.route('**/api/membership/checkout',r=>{submits++;return r.fulfill({json:{ok:true,membershipId:'mb_test',url:'https://cashier.allpayx.com/paybylink/index.html?test=1'}});});
  await page.route('https://cashier.allpayx.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>模拟VM收银台，未扣款</h1>'}));
  await page.goto('/recharge.html');
- await page.locator('#membership-agree').check();await page.locator('#membership-recurring').check();
+ await page.locator('#membership-agree').check();
  await page.locator('#membership-pay').click();
  await expect(page).toHaveURL(/cashier\.allpayx\.com/);expect(submits).toBe(1);
  await mockMembership(page,{memberships:[{id:'mb_test',status:'pending',coins_per_period:10}]});
@@ -747,7 +752,7 @@ test('会员支付跳转VM收银台，支付回跳参数不能伪造到账',asyn
 
 test('未配置会员收款不允许付款，取消申请显示待平台确认',async({page})=>{
  await mockAPI(page);await mockMembership(page,{plan:{available:false}});
- await page.goto('/recharge.html');await page.locator('#membership-agree').check();await page.locator('#membership-recurring').check();
+ await page.goto('/recharge.html');await page.locator('#membership-agree').check();
  await expect(page.locator('#membership-pay')).toBeDisabled();
  await expect(page.locator('#membership-availability')).toContainText('暂未开通');
  await mockMembership(page,{memberships:[{id:'mb_test',status:'active',coins_per_period:10}]});
