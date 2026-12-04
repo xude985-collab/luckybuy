@@ -12,7 +12,6 @@ import {resolveDraw} from '../lib/resolveDraw.js';
 import {paymentMethods} from '../lib/paymentStatus.js';
 import {reconcilePayment} from '../lib/reconcilePayments.js';
 import {bad} from '../lib/operations.js';
-import { membershipBalance, consumeMembershipCoins } from '../lib/membershipCoins.js';
 import {rechargeAccess} from '../lib/rechargeAccess.js';
 const router = express.Router();
 router.use(attachUser);
@@ -24,11 +23,11 @@ router.get('/recharge-access',requireAuth,async(req,res,next)=>{
 // 我的钱包概览
 router.get('/', requireAuth, async (req, res, next) => {
   try {
-    const { paid, free, member, permanent } = await totalCoins(req.user.id);
+    const { paid, free } = await totalCoins(req.user.id);
     const { rows: txRows } = await pool.query(
       `SELECT kind,amount,balance,ref,created_at FROM wallet_tx WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`,
       [req.user.id]);
-    res.json({ ok: true, paidBalance: paid, freeBalance: free, membershipBalance:member, permanentBalance:permanent, tx: txRows });
+    res.json({ ok: true, paidBalance: paid, freeBalance: free, tx: txRows });
   } catch (e) { next(e); }
 });
 
@@ -113,7 +112,7 @@ router.post('/buy', requireAuth, async (req, res, next) => {
       const paidUse = cost - freeUse;
 
       const { rows: ur } = await client.query(`SELECT paid_balance FROM users WHERE id=$1`, [uid]);
-      const paidBal = Number(ur[0]?.paid_balance || 0) + await membershipBalance(client,uid);
+      const paidBal = Number(ur[0]?.paid_balance || 0);
       if (paidBal < paidUse) throw Object.assign(new Error(`余额不足，需 $${paidUse}，可先充值`), { status: 400, needRecharge: true });
 
       const numbers = Array.from({ length: shares }, (_, i) => sold2 + 1 + i);
@@ -124,13 +123,12 @@ router.post('/buy', requireAuth, async (req, res, next) => {
         await client.query(
           `UPDATE products SET free_used=free_used+1 WHERE id=$1`, [productId]);
       }
-      const membershipUsed = await consumeMembershipCoins(client,uid,paidUse,orderId);
-      if (paidUse > membershipUsed) await walletTx(uid, 'spend', -(paidUse-membershipUsed), `购买 ${p.name} ${shares}份`, client);
+      if (paidUse > 0) await walletTx(uid, 'spend', -paidUse, `购买 ${p.name} ${shares}份`, client);
 
       await client.query(
         `INSERT INTO orders (id,user_id,product_id,shares,numbers,paid_coins,free_coins,created_at,request_key,use_free,membership_coins)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [orderId, uid, productId, shares, JSON.stringify(numbers), paidUse, freeUse, Date.now(), requestKey||null,useFree,membershipUsed]);
+        [orderId, uid, productId, shares, JSON.stringify(numbers), paidUse, freeUse, Date.now(), requestKey||null,useFree,0]);
 
       const newSold = sold2 + shares;
       let locked = null;

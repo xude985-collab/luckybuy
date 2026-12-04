@@ -1,6 +1,5 @@
 import pool from '../db.js';
-import {getConfig, genId, withTransaction} from './helpers.js';
-import {membershipBalance} from './membershipCoins.js';
+import {getConfig, walletTx, withTransaction} from './helpers.js';
 import {vmConfigured, verifyVM, usdCents} from './vmPay.js';
 
 export const TERMS_VERSION = '2026-12-04-v2';
@@ -18,7 +17,7 @@ export function publicMembershipPlan(config = {}) {
     && Number.isSafeInteger(bonusCoins) && bonusCoins >= 0 && Number.isSafeInteger(coins) && coins <= 100000;
   const emailReady = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const contactReady = emailReady;
-  return {id:'monthly-999',name:'会员套餐包',amount:'9.99',currency:'USD',billing:'monthly',
+  return {id:'monthly-999',name:'首次充值',amount:'9.99',currency:'USD',billing:'monthly',
     coins:validCoins?coins:null,baseCoins:validCoins?baseCoins:null,bonusCoins:validCoins?bonusCoins:null,
     validDays:null,neverExpires:true,termsVersion:TERMS_VERSION,
     available:vmConfigured() && validCoins && contactReady,
@@ -38,7 +37,7 @@ export async function processVMNotification(fields) {
   const {rows} = await pool.query('SELECT user_id FROM memberships WHERE id=$1',[fields.orderNum]);
   if (!rows[0]) throw Object.assign(new Error('Unknown VM order'),{status:404});
   return withTransaction(async client => {
-    // Same lock order as purchase/refund/expiry prevents concurrent overspend and deadlock.
+    // Same user-first lock order as purchase/refund prevents concurrent balance changes.
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[rows[0].user_id]);
     const sub=(await client.query('SELECT * FROM memberships WHERE id=$1 FOR UPDATE',[fields.orderNum])).rows[0];
     if (amount!==Number(sub.amount_cents)) throw Object.assign(new Error('VM payment amount mismatch'),{status:400});
@@ -57,12 +56,8 @@ export async function processVMNotification(fields) {
       if (!sub.last_paid_at) await client.query("UPDATE memberships SET status='payment_failed',updated_at=$1 WHERE id=$2",[time,sub.id]);
       return {paid:false};
     }
-    const lotId=genId('ml_');
-    await client.query('INSERT INTO membership_coin_lots(id,user_id,membership_id,payment_trans_id,amount,remaining,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$5,$6,NULL)',
-      [lotId,sub.user_id,sub.id,fields.transID,sub.coins_per_period,time]);
-    await client.query('INSERT INTO wallet_tx(id,user_id,kind,amount,balance,ref,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      [genId('tx_'),sub.user_id,'membership-grant',Number(sub.coins_per_period),await membershipBalance(client,sub.user_id),
-        `会员${sub.last_paid_at?'续费':'首期'} USD 9.99，金币永久有效；订单:${sub.id}；交易:${fields.transID}`,time]);
+    await walletTx(sub.user_id,'recharge',Number(sub.coins_per_period),
+      `${sub.last_paid_at?'续费':'首次充值'} USD 9.99，金币永久有效；订单:${sub.id}；交易:${fields.transID}`,client);
     // A paid callback never silently re-enables an already requested/confirmed cancellation.
     const status=['cancel_requested','cancelled'].includes(sub.status)?sub.status:'active';
     await client.query('UPDATE memberships SET status=$1,last_paid_at=$2,updated_at=$2,provider_trans_id=COALESCE(provider_trans_id,$3) WHERE id=$4',

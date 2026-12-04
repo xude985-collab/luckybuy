@@ -99,7 +99,7 @@ router.post('/config', requireAdmin, async (req, res, next) => {
     }
     if(req.body.supportSocial!=null){
       const social=String(req.body.supportSocial).trim();
-      if(!social||social.length>300)throw bad('请填写客服社交平台及账号（最多300字）');
+      if(social.length>300)throw bad('客服社交平台及账号最多300字');
       entries.push(['supportSocial',social]);
     }
     for(const k of allowed)if(req.body[k]!=null)entries.push([k,String(integer(req.body[k],k,k==='drawDelay'?1:0,k==='drawDelay'?60:100000))]);

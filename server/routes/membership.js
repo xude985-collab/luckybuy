@@ -1,9 +1,8 @@
 import express from 'express';
 import pool from '../db.js';
-import {attachUser,requireAuth,requireAdmin,withTransaction,genId} from '../lib/helpers.js';
+import {attachUser,requireAuth,requireAdmin,withTransaction,genId,totalCoins} from '../lib/helpers.js';
 import {getPublicMembershipPlan,processVMNotification,TERMS_VERSION} from '../lib/membership.js';
 import {createVMCheckout} from '../lib/vmPay.js';
-import {membershipBalance} from '../lib/membershipCoins.js';
 import {audit,bad} from '../lib/operations.js';
 
 const router=express.Router();
@@ -11,8 +10,7 @@ router.get('/plan',async(req,res,next)=>{try{res.json({ok:true,plan:await getPub
 router.use(attachUser);
 router.get('/me',requireAuth,async(req,res,next)=>{try{
   const {rows}=await pool.query("SELECT id,status,amount_cents,coins_per_period,terms_version,created_at,last_paid_at,cancel_requested_at,cancelled_at,CASE WHEN status='pending' THEN checkout_url END AS checkout_url FROM memberships WHERE user_id=$1 ORDER BY created_at DESC",[req.user.id]);
-  const lots=(await pool.query('SELECT amount,remaining,issued_at FROM membership_coin_lots WHERE user_id=$1 AND remaining>0 ORDER BY issued_at,id',[req.user.id])).rows;
-  res.json({ok:true,memberships:rows,balance:await membershipBalance(pool,req.user.id),lots});
+  res.json({ok:true,memberships:rows,balance:(await totalCoins(req.user.id)).paid});
 }catch(e){next(e);}});
 
 router.post('/checkout',requireAuth,async(req,res,next)=>{

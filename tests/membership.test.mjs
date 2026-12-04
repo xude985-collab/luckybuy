@@ -16,7 +16,7 @@ pool.query=async(sql,args)=>{const release=await lock();try{return await query(s
 const {app}=await import('../server/app.js');
 const {vmSign,verifyVM,usdCents,cashierURL,createVMCheckout,parseVMCheckoutResponse}=await import('../server/lib/vmPay.js');
 const {TERMS_VERSION,publicMembershipPlan}=await import('../server/lib/membership.js');
-const {membershipBalance}=await import('../server/lib/membershipCoins.js');
+const paidBalance=async(client,userId)=>Number((await client.query('SELECT paid_balance FROM users WHERE id=$1',[userId])).rows[0].paid_balance);
 const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 let request=0;
@@ -66,6 +66,14 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
  const hash=(await pool.query("SELECT pass_hash FROM users WHERE id='u_admin'")).rows[0].pass_hash;
  await pool.query("INSERT INTO users(id,account,account_type,name,pass_hash,invite_code,paid_balance,free_balance,created_at) VALUES('u_vm','vm@test.invalid','email','VM tester',$1,'VMTEST',20,5,1)",[hash]);
  cookie=(await api('/auth/login',{account:'vm@test.invalid',password:'test-admin-password'})).cookie;
+ await t.test('customer email saves without an optional social account and invalid settings do not partially save',async()=>{
+  const saved=await api('/admin/config',{supportEmail:'help@test.invalid',supportSocial:'',membershipBaseCoins:10,membershipBonusCoins:3},admin);
+  assert.equal(saved.data.ok,true,JSON.stringify(saved));
+  assert.equal((await api('/membership/plan')).data.plan.support.email,'help@test.invalid');
+  const rejected=await api('/admin/config',{supportEmail:'changed@test.invalid',supportSocial:'x'.repeat(301)},admin);
+  assert.equal(rejected.status,400);
+  assert.equal((await api('/membership/plan')).data.plan.support.email,'help@test.invalid');
+ });
  await t.test('first recharge is enforced per account by the server, not by balance or hidden controls',async()=>{
   assert.equal((await api('/wallet/recharge-access')).status,401);
   assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,false);
@@ -94,7 +102,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
    calls++;const fields=JSON.parse(options.body);
    assert.equal(String(url),'https://www.icashhk.com/v1/payments/pay/vmpay.aspx');
    assert.equal(fields.orderAmount,'9.99');assert.equal(fields.price,'9.99');assert.equal(fields.userEmail,'vm@test.invalid');
-   assert.equal(fields.goodsName,'Lucky Buy Monthly Membership');assert.equal(verifyVM(fields,'test-secret-only'),true);
+   assert.equal(fields.goodsName,'Lucky Buy Monthly Coin Recharge');assert.equal(verifyVM(fields,'test-secret-only'),true);
    assert.equal(new URL(fields.frontUrl).hostname,'luckybuy.vip');
    assert.equal(/[#+&]/.test(fields.detailInfo),false);
    return Response.json({code:'00',orderNum:fields.orderNum,transID:'txn-first',busContent:'https://cashier.allpayx.com/paybylink/index.html?test=1'});
@@ -110,49 +118,50 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
  await t.test('forged callbacks, wrong merchant/amount/initial transaction cannot credit',async()=>{
   for(const payload of [ {...notification(),sign:'0'.repeat(32)},notification({channelId:'other'}),notification({orderAmount:'0.99'}),notification({transID:'wrong-first'}) ])
    assert.equal((await api('/wallet/vm-notify',payload)).status,400);
-  assert.equal(await membershipBalance(pool,'u_vm'),0);
+  assert.equal(await paidBalance(pool,'u_vm'),20);
  });
  await t.test('concurrent duplicate notifications credit once and acknowledge exact text 200',async()=>{
   const replies=await Promise.all([api('/wallet/vm-notify',notification()),api('/wallet/vm-notify',notification())]);
   for(const reply of replies){assert.equal(reply.status,200);assert.equal(reply.raw,'200');}
-  assert.equal(await membershipBalance(pool,'u_vm'),13);
+  assert.equal(await paidBalance(pool,'u_vm'),33);
   assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,true);
   assert.equal((await api('/wallet/recharge-access',undefined,admin)).data.unlocked,false);
   assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,33);
-  assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
-  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='membership-grant'")).rows[0].n),1);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM membership_coin_lots")).rows[0].n),0);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='recharge' AND ref LIKE '%txn-first%'")).rows[0].n),1);
  });
  let product;
- await t.test('member coins are spendable and refunds stay permanently available in their original lot',async()=>{
+ await t.test('first recharge uses the ordinary wallet for spending and permanent refunds',async()=>{
   const p=await api('/admin/products',{name:'VM spend test',category:'cleaning',pricePerShare:1,totalShares:100,freeQuota:5},admin);product=p.data.id;
   const bought=await api('/wallet/buy',{productId:product,shares:3,useFree:false,requestKey:'vm-buy-request-001'},cookie);
   assert.equal(bought.data.ok,true,JSON.stringify(bought));
-  assert.equal(await membershipBalance(pool,'u_vm'),10);
-  assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
-  const order=(await pool.query('SELECT * FROM orders WHERE id=$1',[bought.data.orderId])).rows[0];assert.equal(order.membership_coins,3);
+  assert.equal(await paidBalance(pool,'u_vm'),30);
+  const order=(await pool.query('SELECT * FROM orders WHERE id=$1',[bought.data.orderId])).rows[0];assert.equal(order.membership_coins,0);
   const reset=await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'VM refund test'},admin);assert.equal(reset.data.ok,true);
-  assert.equal(await membershipBalance(pool,'u_vm'),13);
-  assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_vm'")).rows[0].paid_balance),20);
+  assert.equal(await paidBalance(pool,'u_vm'),33);
  });
- await t.test('a distinct renewal payment issues another lot; duplicate and failed renewals do not',async()=>{
+ await t.test('a distinct renewal credits the same wallet; duplicate and failed renewals do not',async()=>{
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-renew-1'}))).raw,'200');
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-renew-1'}))).raw,'200');
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-failed',code:'U2',msg:'failed'}))).raw,'200');
-  assert.equal(await membershipBalance(pool,'u_vm'),26);
+  assert.equal(await paidBalance(pool,'u_vm'),46);
   const sub=(await api('/membership/me',undefined,cookie)).data.memberships[0];assert.equal(sub.status,'active');
  });
  await t.test('all coin balances remain available across legacy expiry dates; refunds and migration preserve balances',async()=>{
   const bought=await api('/wallet/buy',{productId:product,shares:3,useFree:false,requestKey:'vm-buy-request-002'},cookie);assert.equal(bought.data.ok,true);
-  await pool.query('UPDATE membership_coin_lots SET expires_at=$1',[Date.now()-1]);
   const wallet=(await api('/wallet',undefined,cookie)).data;assert.equal(wallet.paidBalance,43);assert.equal(wallet.freeBalance,5);
   const reset=await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'VM expired refund test'},admin);assert.equal(reset.data.ok,true);
   assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,46);
-  const {initDB}=await import('../server/db.js');await initDB({seed:false});
+  await pool.query("INSERT INTO membership_coin_lots(id,user_id,membership_id,payment_trans_id,amount,remaining,issued_at,expires_at) VALUES('legacy-lot','u_vm',$1,'legacy-payment',5,5,1,2)",[id]);
+  const {initDB}=await import('../server/db.js');await initDB({seed:false});await initDB({seed:false});
   assert.equal((await pool.query('SELECT count(*) AS n FROM membership_coin_lots WHERE expires_at IS NOT NULL')).rows[0].n,0);
-  assert.equal(await membershipBalance(pool,'u_vm'),26);
+  assert.equal(await paidBalance(pool,'u_vm'),51);
+  assert.equal(Number((await pool.query('SELECT SUM(remaining) AS n FROM membership_coin_lots')).rows[0].n),0);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE ref='历史金币余额合并，永久有效'")).rows[0].n),1);
   assert.equal((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='membership-expire'")).rows[0].n,0);
-  const after=(await api('/wallet',undefined,cookie)).data;assert.equal(after.permanentBalance,20);assert.equal(after.freeBalance,5);
-  assert.equal((await api('/membership/me',undefined,cookie)).data.lots.some(l=>Object.hasOwn(l,'expires_at')),false);
+  const after=(await api('/wallet',undefined,cookie)).data;assert.equal(after.paidBalance,51);assert.equal(after.freeBalance,5);
+  assert.equal(Object.hasOwn(after,'membershipBalance'),false);
+  assert.equal((await api('/membership/me',undefined,cookie)).data.balance,51);
  });
  await t.test('users cancel only their own subscription; only admin records provider cancellation',async()=>{
   assert.equal((await api('/membership/admin/requests',undefined,cookie)).status,403);
@@ -165,7 +174,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-delayed-renewal'}))).raw,'200');
   assert.equal((await api('/membership/me',undefined,cookie)).data.memberships[0].status,'cancelled');
   assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,true);
-  assert.equal(await membershipBalance(pool,'u_vm'),39);
+  assert.equal(await paidBalance(pool,'u_vm'),64);
  });
  await t.test('explicit gateway suspension closes an unpaid order without credit or automatic retry',async()=>{
   const original=globalThis.fetch;let calls=0;
@@ -178,7 +187,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal(result.status,503);assert.equal(result.data.uncertain,false);
   assert.match(result.data.msg,/暂停受理/);assert.equal(calls,1);
   assert.equal((await pool.query('SELECT status FROM memberships WHERE user_id=$1 AND request_key=$2',['u_vm',key])).rows[0].status,'payment_failed');
-  assert.equal(await membershipBalance(pool,'u_vm'),39);
+  assert.equal(await paidBalance(pool,'u_vm'),64);
   const audit=(await pool.query("SELECT detail FROM admin_audit WHERE action='vm-checkout-rejected'")).rows;
   assert.equal(audit.at(-1).detail.code,'VM_GATEWAY_PAUSED');
   const status=await api('/admin/system-status',undefined,admin);

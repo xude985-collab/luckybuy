@@ -22,7 +22,7 @@ const Membership = (() => {
   function coinBreakdown(){
     if(plan?.coins==null)return '本套餐暂未开放订阅。';
     const base=Number(plan.baseCoins??plan.coins),bonus=Number(plan.bonusCoins||0);
-    return `基础 ${base} 个金币 + 赠送 ${bonus} 个金币 = 总到账 ${Number(plan.coins)} 个会员金币`;
+    return `基础 ${base} 个金币 + 赠送 ${bonus} 个金币 = 总到账 ${Number(plan.coins)} 个金币`;
   }
   const ready=Store.request('GET','/membership/plan').then(result=>{
     if(result.ok&&result.plan)plan=result.plan;
@@ -54,7 +54,7 @@ const Membership = (() => {
     if((result.memberships||[]).some(s=>s.last_paid_at)){
       document.querySelector('#membership-app .first-recharge-offer')?.remove();
       if(param('view')!=='subscription')document.getElementById('membership-app').hidden=true;
-      if(!firstPaymentVerified){firstPaymentVerified=true;window.dispatchEvent(new Event('first-recharge-complete'));}
+      if(!firstPaymentVerified){firstPaymentVerified=true;await Store.refreshMe();renderTopbar('recharge');window.dispatchEvent(new Event('first-recharge-complete'));}
     }
     if(!(result.memberships||[]).some(s=>['pending','active','cancel_requested'].includes(s.status)))
       sessionStorage.removeItem('lb-vm-membership-'+Store.currentUser().id);
@@ -65,8 +65,7 @@ const Membership = (() => {
       if(title)title.textContent=selected?.last_paid_at?'会员支付成功':selected?.status==='payment_failed'?'会员支付未成功':'会员支付仍在确认中';
       if(message)message.textContent=selected?.last_paid_at?'本期金币已发放，永久有效，请在下方查看余额。':'以服务器收到的支付结果为准，请勿重复支付；可刷新会员记录或联系客服核对。';
     }
-    box.innerHTML=`<h3>我的会员金币：${Number(result.balance)||0} 枚</h3><p>所有充值金币和免费赠送金币均永久有效，不会到期清零。</p>
-      ${(result.lots||[]).map(l=>`<p>剩余 ${Number(l.remaining)} 枚 · 永久有效</p>`).join('')}
+    box.innerHTML=`<p>充值及赠送金币统一计入金币余额，所有金币均永久有效，不会到期清零。</p>
       ${(result.memberships||[]).map(s=>`<article class="membership-record"><p>${esc(statuses[s.status]||s.status)} · $9.99/月 · 每期 ${Number(s.coins_per_period)} 枚</p><p class="membership-order">订单：${esc(s.id)}</p>
         ${s.status==='pending'&&s.checkout_url?`<a class="btn" href="${esc(s.checkout_url)}">继续原订单支付</a>`:''}
         ${['active','pending'].includes(s.status)?`<button class="btn ghost" data-cancel-membership="${esc(s.id)}">申请取消续费</button>`:''}

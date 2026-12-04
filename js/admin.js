@@ -714,6 +714,8 @@ async function loadMembershipAdmin(){
  if(!box.children.length)box.textContent='暂无待处理会员记录';
 }
 async function saveMembershipConfig(){
+ const email=document.getElementById('support-email');
+ if(!email.value.trim()||!email.checkValidity()){email.reportValidity();toast('请输入有效的客服邮箱');return;}
  const result=await Store.saveConfig({membershipBaseCoins:Number(v('membership-coins')),membershipBonusCoins:Number(v('membership-bonus')),supportEmail:v('support-email'),supportSocial:v('support-social')});
- toast(result.msg|| (result.ok?'已保存':'保存失败'));if(result.ok)await loadMembershipAdmin();
+ toast(result.ok?'客服邮箱已保存，将显示在首页':result.msg||'保存失败');if(result.ok)await loadMembershipAdmin();
 }

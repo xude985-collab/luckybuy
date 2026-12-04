@@ -81,7 +81,7 @@ export async function createVMCheckout({orderNum, email, ip, userAgent, frontUrl
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '')) throw new Error('VM requires a buyer email');
   const fields = {
     channelId:process.env.VM_CHANNEL_ID, orderNum, orderAmount:'9.99', price:'9.99', frontUrl,
-    goodsName:'Lucky Buy Monthly Membership', detailInfo:`Monthly membership ${coins} permanent coins`,
+    goodsName:'Lucky Buy Monthly Coin Recharge', detailInfo:`Monthly recharge ${coins} permanent coins`,
     osType:vmOS(userAgent), userIP, userID:email, userEmail:email,
   };
   fields.sign = vmSign(fields, process.env.VM_SECRET_KEY);

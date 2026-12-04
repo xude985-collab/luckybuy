@@ -1,5 +1,4 @@
 import {genId, withTransaction, walletTx} from './helpers.js';
-import {refundMembershipCoins} from './membershipCoins.js';
 export const bad = (message, status=400) => Object.assign(new Error(message), {status});
 export function integer(value, name, min=0, max=2147483647) {
   if (typeof value === 'boolean' || value === null || value === '' || !Number.isSafeInteger(Number(value)) || Number(value)<min || Number(value)>max) throw bad(`${name}必须为${min}~${max}的整数`);
@@ -25,9 +24,7 @@ export async function resetSales(actor, productId, confirmation, reason) {
     await audit(client,actor,'reset-sales',productId||'*',{reason,products,draws,orders});
     for(const o of orders){
       if(Number(o.free_coins)>0)await walletTx(o.user_id,'grant',Number(o.free_coins),`重置退款 免费金币 订单:${o.id}`,client);
-      const permanentRefund=Number(o.paid_coins)-Number(o.membership_coins||0);
-      if(permanentRefund>0)await walletTx(o.user_id,'refund',permanentRefund,`重置退款 订单:${o.id}`,client);
-      if(Number(o.membership_coins)>0)await refundMembershipCoins(client,o.user_id,o.id);
+      if(Number(o.paid_coins)>0)await walletTx(o.user_id,'refund',Number(o.paid_coins),`重置退款 订单:${o.id}`,client);
     }
     await client.query("UPDATE purchase_receipts SET response=response || '{\"cancelled\":true}'::jsonb WHERE product_id=ANY($1)",[ids]);
     await client.query('DELETE FROM orders WHERE product_id=ANY($1)',[ids]);

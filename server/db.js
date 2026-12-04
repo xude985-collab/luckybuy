@@ -6,6 +6,7 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 import logger from './lib/logger.js';
+import {migrateLegacyCoinBalances} from './lib/legacyCoinBalances.js';
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -266,6 +267,7 @@ export async function initDB({seed=true} = {}) {
     ];
     for (const sql of indexes) await client.query(sql);
 
+    await migrateLegacyCoinBalances(client);
     if(!seed)return;
 
     // seed categories only when table is empty

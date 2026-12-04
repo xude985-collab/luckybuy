@@ -812,8 +812,10 @@ test('付款回跳等待真实成功后自动切换其他金额，首充入口�
 test('金币记录及协议展示永久有效，不显示历史到期日期',async({page})=>{
  await mockAPI(page);await mockMembership(page,{unlocked:true,memberships:[{id:'mb_permanent',status:'active',last_paid_at:Date.now(),coins_per_period:13}],balance:13,lots:[{amount:13,remaining:13,issued_at:Date.now()-90*86400000,expires_at:Date.now()-60*86400000}]});
  await page.goto('/recharge.html?view=subscription');
- await expect(page.locator('#membership-state')).toContainText('所有充值金币和免费赠送金币均永久有效');
- await expect(page.locator('#membership-state')).toContainText('剩余 13 枚 · 永久有效');
+ await expect(page.locator('#membership-state')).toContainText('充值及赠送金币统一计入金币余额');
+ await expect(page.locator('#membership-state')).toContainText('所有金币均永久有效');
+ await expect(page.locator('#membership-state')).not.toContainText('会员金币');
+ await expect(page.locator('#membership-state')).not.toContainText('剩余 13 枚');
  await expect(page.locator('#membership-state')).not.toContainText('Invalid Date');
  await expect(page.locator('#membership-state')).not.toContainText('30');
  await page.goto('/terms.html');
