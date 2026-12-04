@@ -769,6 +769,57 @@ test('未配置会员收款不允许付款，取消申请显示待平台确认',
  await expect(page.locator('#membership-state')).toContainText('等待支付平台确认');
 });
 
+for(const width of [390,1440]){
+ test(`未付款重进充值页可从主按钮继续原订单，不重复下单 ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:900});await mockAPI(page);
+  await mockMembership(page,{memberships:[{id:'mb_pending',status:'pending',amount_cents:999,coins_per_period:13,base_coins_per_period:10,bonus_coins_per_period:3,checkout_url:'https://www.icashhk.com/existing-order'}]});
+  let creates=0;
+  await page.route('**/api/membership/checkout',async r=>{creates++;await r.fulfill({status:409,json:{ok:false,msg:'不可创建重复订单'}});});
+  await page.route('https://www.icashhk.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>继续原订单收银台</h1>'}));
+  await page.goto('/recharge.html');
+  await expect(page.locator('#membership-pay')).toHaveText('继续支付 $9.99');
+  await page.reload();
+  await expect(page.locator('#membership-pay')).toHaveText('继续支付 $9.99');
+  await expect(page.locator('#membership-app details')).not.toHaveAttribute('open','');
+  await page.locator('#membership-agree').check();
+  await expect(page.locator('#membership-pay')).toBeEnabled();
+  await expect(page.locator('#custom-amt')).toHaveCount(0);
+  await page.screenshot({path:`test-results/resume-payment-${width}.png`,fullPage:true});
+  await page.locator('#membership-pay').click();
+  await expect(page).toHaveURL('https://www.icashhk.com/existing-order');
+  expect(creates).toBe(0);
+  await page.goBack();
+  await page.locator('#membership-agree').check();
+  await expect(page.locator('#membership-pay')).toBeEnabled();
+ });
+}
+
+test('明确支付失败后保留首充入口，可重新创建订单',async({page})=>{
+ await mockAPI(page);await mockMembership(page,{memberships:[{id:'mb_failed',status:'payment_failed',coins_per_period:13}]});
+ let creates=0,payload;
+ await page.route('**/api/membership/checkout',async r=>{creates++;payload=r.request().postDataJSON();await r.fulfill({json:{ok:true,url:'https://www.icashhk.com/new-order'}});});
+ await page.route('https://www.icashhk.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>新订单收银台</h1>'}));
+ await page.goto('/recharge.html');await page.reload();
+ await page.locator('#membership-agree').check();
+ await expect(page.locator('#membership-pay')).toHaveText('确认充值 $9.99');
+ await expect(page.locator('#membership-pay')).toBeEnabled();
+ await page.locator('#membership-pay').click();
+ await expect(page).toHaveURL('https://www.icashhk.com/new-order');
+ expect(creates).toBe(1);expect(payload.planBaseCoins).toBe(10);expect(payload.planBonusCoins).toBe(3);
+});
+
+test('支付结果未知且没有收银台时，主按钮可查询且不会重复下单',async({page})=>{
+ await mockAPI(page);await mockMembership(page,{memberships:[{id:'mb_unknown',status:'pending',coins_per_period:13}]});
+ let creates=0,reads=0;
+ await page.route('**/api/membership/checkout',async r=>{creates++;await r.fulfill({json:{ok:false}});});
+ await page.route('**/api/membership/me',async r=>{reads++;await r.fulfill({json:{ok:true,memberships:[{id:'mb_unknown',status:'pending',coins_per_period:13}]}});});
+ await page.goto('/recharge.html');await page.locator('#membership-agree').check();
+ await expect(page.locator('#membership-pay')).toHaveText('查询原订单状态');
+ await expect(page.locator('#membership-pay')).toBeEnabled();
+ const previous=reads;await page.locator('#membership-pay').click();
+ await expect.poll(()=>reads).toBeGreaterThan(previous);expect(creates).toBe(0);
+});
+
 test('首次只显示固定充值，成功付款后的账号才显示其他套餐和自定义金额',async({page})=>{
  await mockAPI(page,{rechargeUnlocked:false});await mockMembership(page);
  await page.goto('/recharge.html');

@@ -1,7 +1,7 @@
 /* Member pricing, consent and support. Only signed server notifications grant coins. */
 const Membership = (() => {
   let plan=null, paying=false, state=null, firstPaymentVerified=false;
-  let stateRequest=null,statePollTimer=null;
+  let stateRequest=null,statePollTimer=null,stateError='';
   const statuses={pending:'支付待确认',active:'订阅中',cancel_requested:'已申请取消，等待支付平台确认',cancelled:'续费已取消',payment_failed:'支付未成功'};
   const esc=value=>escapeHtml(value);
   function supportHTML() {
@@ -40,7 +40,7 @@ const Membership = (() => {
   function scheduleStatePoll(){
     clearTimeout(statePollTimer);
     if(document.hidden||firstPaymentVerified)return;
-    if((param('kind')==='membership'&&state===null)||state?.memberships?.some(s=>s.status==='pending'))
+    if((param('kind')==='membership'&&state===null)||stateError||state?.memberships?.some(s=>s.status==='pending'))
       statePollTimer=setTimeout(loadState,5000);
   }
   async function refreshState() {
@@ -49,8 +49,8 @@ const Membership = (() => {
     const result=await Store.request('GET','/membership/me');
     const box=document.getElementById('membership-state');
     if(!box)return;
-    if(!result.ok){box.textContent='会员记录加载失败，请稍后重试';scheduleStatePoll();return;}
-    state=result;
+    if(!result.ok){stateError='支付状态暂时无法读取，请稍后刷新记录重试';box.textContent=stateError;updateButton();scheduleStatePoll();return;}
+    state=result;stateError='';
     if((result.memberships||[]).some(s=>s.last_paid_at)){
       document.querySelector('#membership-app .first-recharge-offer')?.remove();
       if(param('view')!=='subscription')document.getElementById('membership-app').hidden=true;
@@ -85,6 +85,14 @@ const Membership = (() => {
     if(!requireLogin())return;
     const agree=document.getElementById('membership-agree');
     if(!agree?.checked){toast('请先阅读用户协议并确认月度续费规则');return;}
+    if(!state||stateError){await loadState();if(!state||stateError)return;}
+    const existing=blockingMembership();
+    if(existing){
+      if(existing.status==='pending'&&existing.checkout_url){
+        location.href=existing.checkout_url;
+      }else{await loadState();toast('正在核对原订单支付状态，请查看充值记录');}
+      return;
+    }
     paying=true;const button=document.getElementById('membership-pay');button.disabled=true;button.textContent='正在创建支付订单…';
     const storageKey='lb-vm-membership-'+Store.currentUser().id;
     let key=sessionStorage.getItem(storageKey);
@@ -94,12 +102,22 @@ const Membership = (() => {
       if(result.ok&&result.url){location.href=result.url;return;}
       toast(result.msg||'支付订单创建失败，请联系客服核对');
       await loadState();
-    } finally {paying=false;button.textContent='确认充值 $'+(plan?.amount||'9.99');updateButton();}
+    } finally {paying=false;updateButton();}
+  }
+  function blockingMembership(){
+    const records=state?.memberships||[];
+    return records.find(s=>['active','cancel_requested'].includes(s.status))||records.find(s=>s.status==='pending');
   }
   function updateButton(){
     const button=document.getElementById('membership-pay');
-    const blocked=(state?.memberships||[]).some(s=>['pending','active','cancel_requested'].includes(s.status));
-    if(button)button.disabled=paying||blocked||!plan?.available||!document.getElementById('membership-agree')?.checked;
+    if(!button)return;
+    const existing=blockingMembership(),pending=existing?.status==='pending';
+    const canResume=pending&&!!existing.checkout_url;
+    const amount=canResume&&Number.isSafeInteger(Number(existing.amount_cents))?(Number(existing.amount_cents)/100).toFixed(2):(plan?.amount||'9.99');
+    button.textContent=paying?(canResume?'正在打开支付页面…':'正在创建支付订单…'):stateError?'刷新支付状态':canResume?'继续支付 $'+amount:pending?'查询原订单状态':existing?'查看原订单状态':'确认充值 $'+amount;
+    button.disabled=paying||!state||!plan?.available||!document.getElementById('membership-agree')?.checked;
+    const availability=document.getElementById('membership-availability');
+    if(availability)availability.textContent=!plan?.available?'支付暂未开通':stateError||(!state?'正在读取支付状态…':canResume?'上次尚未完成付款，可直接继续支付。':pending?'原订单支付结果正在确认，点击上方按钮查询。':existing?'已有订阅记录，点击上方按钮查询。':'');
   }
   async function mount(){
     const box=document.getElementById('membership-app');if(!box)return;
