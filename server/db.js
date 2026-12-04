@@ -26,7 +26,8 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS memberships (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, request_key TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', amount_cents INTEGER NOT NULL,
-  coins_per_period INTEGER NOT NULL, terms_version TEXT NOT NULL,
+  coins_per_period INTEGER NOT NULL, base_coins_per_period INTEGER NOT NULL,
+  bonus_coins_per_period INTEGER NOT NULL, terms_version TEXT NOT NULL,
   consented_at BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
   provider_trans_id TEXT, checkout_url TEXT, last_paid_at BIGINT,
   cancel_requested_at BIGINT, cancelled_at BIGINT,
@@ -222,6 +223,11 @@ export async function initDB({seed=true} = {}) {
 
     // 增量迁移：后续新增的字段（基础 SCHEMA 里没有）
     const migrations = [
+      `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS base_coins_per_period INTEGER`,
+      `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS bonus_coins_per_period INTEGER`,
+      `UPDATE memberships SET base_coins_per_period=CASE WHEN coins_per_period=13 THEN 10 ELSE coins_per_period END,bonus_coins_per_period=CASE WHEN coins_per_period=13 THEN 3 ELSE 0 END WHERE base_coins_per_period IS NULL OR bonus_coins_per_period IS NULL`,
+      `ALTER TABLE memberships ALTER COLUMN base_coins_per_period SET NOT NULL`,
+      `ALTER TABLE memberships ALTER COLUMN bonus_coins_per_period SET NOT NULL`,
       `ALTER TABLE draws ADD COLUMN IF NOT EXISTS ship_status TEXT NOT NULL DEFAULT 'pending'`,
       `ALTER TABLE draws ADD COLUMN IF NOT EXISTS ship_note TEXT`,
       `ALTER TABLE recharges ADD COLUMN IF NOT EXISTS last_checked_at BIGINT`,

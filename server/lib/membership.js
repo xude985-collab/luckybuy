@@ -2,7 +2,7 @@ import pool from '../db.js';
 import {getConfig, walletTx, withTransaction} from './helpers.js';
 import {vmConfigured, verifyVM, usdCents} from './vmPay.js';
 
-export const TERMS_VERSION = '2026-12-04-v2';
+export const TERMS_VERSION = '2026-12-04-v3';
 export function publicMembershipPlan(config = {}) {
   const hasEnvironmentPlan = !!(process.env.MEMBERSHIP_BASE_COINS || process.env.MEMBERSHIP_COINS);
   const hasBreakdown = hasEnvironmentPlan ? !!process.env.MEMBERSHIP_BASE_COINS : config.membershipBaseCoins != null;
@@ -56,13 +56,17 @@ export async function processVMNotification(fields) {
       if (!sub.last_paid_at) await client.query("UPDATE memberships SET status='payment_failed',updated_at=$1 WHERE id=$2",[time,sub.id]);
       return {paid:false};
     }
-    await walletTx(sub.user_id,'recharge',Number(sub.coins_per_period),
-      `${sub.last_paid_at?'续费':'首次充值'} USD 9.99，金币永久有效；订单:${sub.id}；交易:${fields.transID}`,client);
+    const baseCoins=Number(sub.base_coins_per_period),bonusCoins=Number(sub.bonus_coins_per_period);
+    if(!Number.isSafeInteger(baseCoins)||baseCoins<1||!Number.isSafeInteger(bonusCoins)||bonusCoins<0||baseCoins+bonusCoins!==Number(sub.coins_per_period))
+      throw Object.assign(new Error('Invalid coin allocation for VM order'),{status:409});
+    const ref=`${sub.last_paid_at?'续费':'首次充值'} USD 9.99，永久有效；订单:${sub.id}；交易:${fields.transID}`;
+    await walletTx(sub.user_id,'recharge',baseCoins,`充值金币；${ref}`,client);
+    if(bonusCoins>0)await walletTx(sub.user_id,'grant',bonusCoins,`赠送免费金币；${ref}`,client);
     // A paid callback never silently re-enables an already requested/confirmed cancellation.
     const status=['cancel_requested','cancelled'].includes(sub.status)?sub.status:'active';
     await client.query('UPDATE memberships SET status=$1,last_paid_at=$2,updated_at=$2,provider_trans_id=COALESCE(provider_trans_id,$3) WHERE id=$4',
       [status,time,fields.transID,sub.id]);
-    return {paid:true,coins:Number(sub.coins_per_period)};
+    return {paid:true,coins:Number(sub.coins_per_period),baseCoins,bonusCoins};
   });
 }
 

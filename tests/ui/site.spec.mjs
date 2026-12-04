@@ -692,7 +692,7 @@ for (const detail of [false, true]) {
  });
 }
 
-const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:13,baseCoins:10,bonusCoins:3,validDays:null,neverExpires:true,termsVersion:'2026-12-04-v2',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
+const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:13,baseCoins:10,bonusCoins:3,validDays:null,neverExpires:true,termsVersion:'2026-12-04-v3',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
 async function mockMembership(page, options={}) {
  await page.route('**/api/membership/plan',r=>r.fulfill({json:{ok:true,plan:{...memberPlan,...options.plan}}}));
  await page.route('**/api/membership/me',r=>r.fulfill({json:{ok:true,memberships:options.memberships||[],balance:options.balance||0,lots:options.lots||[]}}));
@@ -708,7 +708,7 @@ for (const width of [390,768,1440]) {
   await expect(box.locator('input[type="checkbox"]')).toHaveCount(1);
   await expect(box.locator('#membership-recurring')).toHaveCount(0);
   await expect(box).not.toContainText('我同意首次支付');
-  await expect(box).toContainText('送 3 个金币，总到账 13 个金币');
+  await expect(box).toContainText('10 个充值金币，送 3 个免费金币，总到账 13 个金币');
   await expect(box.locator('a[href="terms.html"]')).toBeVisible();
   await expect(pay).toBeDisabled();
   let requests=0,payload;
@@ -812,8 +812,8 @@ test('付款回跳等待真实成功后自动切换其他金额，首充入口�
 test('金币记录及协议展示永久有效，不显示历史到期日期',async({page})=>{
  await mockAPI(page);await mockMembership(page,{unlocked:true,memberships:[{id:'mb_permanent',status:'active',last_paid_at:Date.now(),coins_per_period:13}],balance:13,lots:[{amount:13,remaining:13,issued_at:Date.now()-90*86400000,expires_at:Date.now()-60*86400000}]});
  await page.goto('/recharge.html?view=subscription');
- await expect(page.locator('#membership-state')).toContainText('充值及赠送金币统一计入金币余额');
- await expect(page.locator('#membership-state')).toContainText('所有金币均永久有效');
+ await expect(page.locator('#membership-state')).toContainText('充值金币计入“金币”，赠送金币计入“免费”');
+ await expect(page.locator('#membership-state')).toContainText('所有充值金币和免费赠送金币均永久有效');
  await expect(page.locator('#membership-state')).not.toContainText('会员金币');
  await expect(page.locator('#membership-state')).not.toContainText('剩余 13 枚');
  await expect(page.locator('#membership-state')).not.toContainText('Invalid Date');

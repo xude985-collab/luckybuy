@@ -22,7 +22,7 @@ const Membership = (() => {
   function coinBreakdown(){
     if(plan?.coins==null)return '本套餐暂未开放订阅。';
     const base=Number(plan.baseCoins??plan.coins),bonus=Number(plan.bonusCoins||0);
-    return `基础 ${base} 个金币 + 赠送 ${bonus} 个金币 = 总到账 ${Number(plan.coins)} 个金币`;
+    return `${base} 个充值金币 + ${bonus} 个免费金币 = 总到账 ${Number(plan.coins)} 个金币`;
   }
   const ready=Store.request('GET','/membership/plan').then(result=>{
     if(result.ok&&result.plan)plan=result.plan;
@@ -65,8 +65,8 @@ const Membership = (() => {
       if(title)title.textContent=selected?.last_paid_at?'会员支付成功':selected?.status==='payment_failed'?'会员支付未成功':'会员支付仍在确认中';
       if(message)message.textContent=selected?.last_paid_at?'本期金币已发放，永久有效，请在下方查看余额。':'以服务器收到的支付结果为准，请勿重复支付；可刷新会员记录或联系客服核对。';
     }
-    box.innerHTML=`<p>充值及赠送金币统一计入金币余额，所有金币均永久有效，不会到期清零。</p>
-      ${(result.memberships||[]).map(s=>`<article class="membership-record"><p>${esc(statuses[s.status]||s.status)} · $9.99/月 · 每期 ${Number(s.coins_per_period)} 枚</p><p class="membership-order">订单：${esc(s.id)}</p>
+    box.innerHTML=`<p>充值金币计入“金币”，赠送金币计入“免费”，所有充值金币和免费赠送金币均永久有效，不会到期清零。</p>
+      ${(result.memberships||[]).map(s=>`<article class="membership-record"><p>${esc(statuses[s.status]||s.status)} · $9.99/月 · 每期 ${s.base_coins_per_period!=null&&s.bonus_coins_per_period!=null?`${Number(s.base_coins_per_period)} 个充值金币 + ${Number(s.bonus_coins_per_period)} 个免费金币`:`${Number(s.coins_per_period)} 个金币`}</p><p class="membership-order">订单：${esc(s.id)}</p>
         ${s.status==='pending'&&s.checkout_url?`<a class="btn" href="${esc(s.checkout_url)}">继续原订单支付</a>`:''}
         ${['active','pending'].includes(s.status)?`<button class="btn ghost" data-cancel-membership="${esc(s.id)}">申请取消续费</button>`:''}
         ${plan?.support?.email?`<a class="btn ghost" href="${esc(contactEmail('会员订阅咨询/取消/退费 '+s.id))}">邮件联系客服</a>`:''}</article>`).join('')||'<p>暂无订阅记录</p>'}`;
@@ -90,7 +90,7 @@ const Membership = (() => {
     let key=sessionStorage.getItem(storageKey);
     if(!key){key=crypto.randomUUID();sessionStorage.setItem(storageKey,key);}
     try{
-      const result=await Store.request('POST','/membership/checkout',{requestKey:key,termsVersion:plan.termsVersion,planAmount:plan.amount,planCoins:plan.coins,agreeTerms:true,agreeRecurring:true});
+      const result=await Store.request('POST','/membership/checkout',{requestKey:key,termsVersion:plan.termsVersion,planAmount:plan.amount,planCoins:plan.coins,planBaseCoins:plan.baseCoins,planBonusCoins:plan.bonusCoins,agreeTerms:true,agreeRecurring:true});
       if(result.ok&&result.url){location.href=result.url;return;}
       toast(result.msg||'支付订单创建失败，请联系客服核对');
       await loadState();
@@ -115,7 +115,7 @@ const Membership = (() => {
       await loadState();return;
     }
     box.innerHTML=`<div class="first-recharge-offer"><div class="membership-heading"><div><h2>首次充值</h2></div><p class="membership-price">$${esc(plan?.amount||'9.99')}</p></div>
-      <p>${plan?.coins==null?'充值暂未开放。':`充值 <b>$${esc(plan.amount)}</b>，送 <b>${Number(plan.bonusCoins||0)} 个金币</b>，总到账 <b>${Number(plan.coins)} 个金币</b>。`}</p>
+      <p>${plan?.coins==null?'充值暂未开放。':`充值 <b>$${esc(plan.amount)}</b> 得 <b>${Number(plan.baseCoins??plan.coins)} 个充值金币</b>，送 <b>${Number(plan.bonusCoins||0)} 个免费金币</b>，总到账 <b>${Number(plan.coins)} 个金币</b>。`}</p>
       <label class="membership-check"><input id="membership-agree" type="checkbox">同意 <a href="terms.html" target="_blank" rel="noopener">《用户协议》</a> 及 $${esc(plan?.amount||'9.99')}/月自动续费，可取消。</label>
       <button id="membership-pay" class="btn" disabled>确认充值 $${esc(plan?.amount||'9.99')}</button><p id="membership-availability" role="status">${plan?.available?'':'支付暂未开通'}</p></div>
       <details><summary>查看充值记录</summary><div id="membership-state" aria-live="polite">正在读取记录…</div><button class="btn ghost" id="membership-refresh">刷新记录</button></details>`;

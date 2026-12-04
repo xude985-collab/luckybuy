@@ -9,7 +9,7 @@ const router=express.Router();
 router.get('/plan',async(req,res,next)=>{try{res.json({ok:true,plan:await getPublicMembershipPlan()});}catch(e){next(e);}});
 router.use(attachUser);
 router.get('/me',requireAuth,async(req,res,next)=>{try{
-  const {rows}=await pool.query("SELECT id,status,amount_cents,coins_per_period,terms_version,created_at,last_paid_at,cancel_requested_at,cancelled_at,CASE WHEN status='pending' THEN checkout_url END AS checkout_url FROM memberships WHERE user_id=$1 ORDER BY created_at DESC",[req.user.id]);
+  const {rows}=await pool.query("SELECT id,status,amount_cents,coins_per_period,base_coins_per_period,bonus_coins_per_period,terms_version,created_at,last_paid_at,cancel_requested_at,cancelled_at,CASE WHEN status='pending' THEN checkout_url END AS checkout_url FROM memberships WHERE user_id=$1 ORDER BY created_at DESC",[req.user.id]);
   res.json({ok:true,memberships:rows,balance:(await totalCoins(req.user.id)).paid});
 }catch(e){next(e);}});
 
@@ -20,7 +20,7 @@ router.post('/checkout',requireAuth,async(req,res,next)=>{
     if (!plan.available) throw bad('会员订阅暂未开通，请稍后再来',503);
     if (req.body?.termsVersion!==TERMS_VERSION || req.body?.agreeTerms!==true || req.body?.agreeRecurring!==true)
       throw bad('请阅读用户协议，并确认每月9.99美元的订阅规则');
-    if(req.body.planAmount!==plan.amount || req.body.planCoins!==plan.coins)
+    if(req.body.planAmount!==plan.amount || req.body.planCoins!==plan.coins || req.body.planBaseCoins!==plan.baseCoins || req.body.planBonusCoins!==plan.bonusCoins)
       throw bad('会员套餐内容已更新，请刷新并重新确认金额和到账金币',409);
     const key=req.body?.requestKey;
     if(typeof key!=='string'||!/^[-a-f0-9]{36}$/i.test(key))throw bad('支付请求编号无效');
@@ -32,8 +32,8 @@ router.post('/checkout',requireAuth,async(req,res,next)=>{
       const active=(await client.query("SELECT id FROM memberships WHERE user_id=$1 AND status IN ('pending','active','cancel_requested')",[req.user.id])).rows[0];
       if(active)throw bad('已有订阅或待确认订单，请先查看会员记录，勿重复订阅',409);
       id=genId('mb_');const time=Date.now();
-      await client.query('INSERT INTO memberships(id,user_id,request_key,amount_cents,coins_per_period,terms_version,consented_at,created_at,updated_at) VALUES($1,$2,$3,999,$4,$5,$6,$6,$6)',
-        [id,req.user.id,key,plan.coins,TERMS_VERSION,time]);
+      await client.query('INSERT INTO memberships(id,user_id,request_key,amount_cents,coins_per_period,base_coins_per_period,bonus_coins_per_period,terms_version,consented_at,created_at,updated_at) VALUES($1,$2,$3,999,$4,$5,$6,$7,$8,$8,$8)',
+        [id,req.user.id,key,plan.coins,plan.baseCoins,plan.bonusCoins,TERMS_VERSION,time]);
       return null;
     });
     if(existing) {
