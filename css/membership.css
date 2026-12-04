@@ -2,6 +2,13 @@
 .membership-panel{max-width:900px}
 .site-support-footer{padding:28px 16px 100px;text-align:center;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .site-support-footer a{color:var(--brand-dark)}
+.home-layout>.cat-tabs{align-items:center;flex-wrap:nowrap}
+.category-options{display:flex;flex-wrap:wrap;gap:10px;flex:1;min-width:0}
+.catalog-support{margin-left:auto;flex:none;font-size:14px;white-space:nowrap;color:var(--muted)}
+.catalog-support a{color:var(--brand-dark);text-decoration:underline;text-underline-offset:3px}
+.catalog-support[hidden]{display:none}
+@media(max-width:1100px){.home-layout>.cat-tabs{flex-wrap:wrap}.catalog-support{flex-basis:100%;text-align:right;white-space:normal;overflow-wrap:anywhere}}
+@media(max-width:600px){.category-options{flex-wrap:nowrap;gap:6px;overflow-x:auto;flex-basis:100%}.home-layout>.cat-tabs{overflow:visible}.catalog-support{font-size:14px}}
 .membership-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .membership-heading h2{margin:0;font-size:24px}.membership-eyebrow{color:var(--brand-dark);margin:0;font-size:14px}
 .membership-price{font-size:32px;font-weight:700;color:var(--brand-dark);margin:0}.membership-price span{font-size:16px;font-weight:400}

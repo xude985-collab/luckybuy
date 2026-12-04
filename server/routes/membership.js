@@ -11,7 +11,7 @@ router.get('/plan',async(req,res,next)=>{try{res.json({ok:true,plan:await getPub
 router.use(attachUser);
 router.get('/me',requireAuth,async(req,res,next)=>{try{
   const {rows}=await pool.query("SELECT id,status,amount_cents,coins_per_period,terms_version,created_at,last_paid_at,cancel_requested_at,cancelled_at,CASE WHEN status='pending' THEN checkout_url END AS checkout_url FROM memberships WHERE user_id=$1 ORDER BY created_at DESC",[req.user.id]);
-  const lots=(await pool.query('SELECT amount,remaining,issued_at,expires_at FROM membership_coin_lots WHERE user_id=$1 AND remaining>0 AND expires_at>$2 ORDER BY expires_at',[req.user.id,Date.now()])).rows;
+  const lots=(await pool.query('SELECT amount,remaining,issued_at FROM membership_coin_lots WHERE user_id=$1 AND remaining>0 ORDER BY issued_at,id',[req.user.id])).rows;
   res.json({ok:true,memberships:rows,balance:await membershipBalance(pool,req.user.id),lots});
 }catch(e){next(e);}});
 
@@ -21,7 +21,7 @@ router.post('/checkout',requireAuth,async(req,res,next)=>{
     const plan=await getPublicMembershipPlan();
     if (!plan.available) throw bad('会员订阅暂未开通，请稍后再来',503);
     if (req.body?.termsVersion!==TERMS_VERSION || req.body?.agreeTerms!==true || req.body?.agreeRecurring!==true)
-      throw bad('请阅读用户协议，并确认每月9.99美元的订阅及30天金币有效期');
+      throw bad('请阅读用户协议，并确认每月9.99美元的订阅规则');
     if(req.body.planAmount!==plan.amount || req.body.planCoins!==plan.coins)
       throw bad('会员套餐内容已更新，请刷新并重新确认金额和到账金币',409);
     const key=req.body?.requestKey;
@@ -94,7 +94,7 @@ router.post('/admin/:id/cancelled',requireAdmin,async(req,res,next)=>{try{
     await client.query("UPDATE memberships SET status='cancelled',cancelled_at=$1,updated_at=$1 WHERE id=$2",[Date.now(),sub.id]);
     await audit(client,req.user.id,'membership-provider-cancelled',sub.id,{providerConfirmation:proof});
   });
-  res.json({ok:true,msg:'已记录支付平台取消确认，已发金币仍按原有效期使用'});
+  res.json({ok:true,msg:'已记录支付平台取消确认，已发金币仍永久有效'});
 }catch(e){next(e);}});
 
 export async function vmNotify(req,res,next){try{await processVMNotification(req.body);res.type('text/plain').send('200');}catch(e){next(e);}}

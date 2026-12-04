@@ -1,9 +1,9 @@
 import pool from '../db.js';
 import {getConfig, genId, withTransaction} from './helpers.js';
-import {membershipBalance, expireUserLots, MEMBERSHIP_TTL} from './membershipCoins.js';
+import {membershipBalance} from './membershipCoins.js';
 import {vmConfigured, verifyVM, usdCents} from './vmPay.js';
 
-export const TERMS_VERSION = '2026-12-03-v1';
+export const TERMS_VERSION = '2026-12-04-v2';
 export function publicMembershipPlan(config = {}) {
   const hasEnvironmentPlan = !!(process.env.MEMBERSHIP_BASE_COINS || process.env.MEMBERSHIP_COINS);
   const hasBreakdown = hasEnvironmentPlan ? !!process.env.MEMBERSHIP_BASE_COINS : config.membershipBaseCoins != null;
@@ -20,7 +20,7 @@ export function publicMembershipPlan(config = {}) {
   const contactReady = emailReady;
   return {id:'monthly-999',name:'会员套餐包',amount:'9.99',currency:'USD',billing:'monthly',
     coins:validCoins?coins:null,baseCoins:validCoins?baseCoins:null,bonusCoins:validCoins?bonusCoins:null,
-    validDays:30,termsVersion:TERMS_VERSION,
+    validDays:null,neverExpires:true,termsVersion:TERMS_VERSION,
     available:vmConfigured() && validCoins && contactReady,
     support:{email:emailReady?email:'',social:social.trim()}};
 }
@@ -57,35 +57,18 @@ export async function processVMNotification(fields) {
       if (!sub.last_paid_at) await client.query("UPDATE memberships SET status='payment_failed',updated_at=$1 WHERE id=$2",[time,sub.id]);
       return {paid:false};
     }
-    await expireUserLots(client,sub.user_id,time);
     const lotId=genId('ml_');
-    await client.query('INSERT INTO membership_coin_lots(id,user_id,membership_id,payment_trans_id,amount,remaining,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$5,$6,$7)',
-      [lotId,sub.user_id,sub.id,fields.transID,sub.coins_per_period,time,time+MEMBERSHIP_TTL]);
+    await client.query('INSERT INTO membership_coin_lots(id,user_id,membership_id,payment_trans_id,amount,remaining,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$5,$6,NULL)',
+      [lotId,sub.user_id,sub.id,fields.transID,sub.coins_per_period,time]);
     await client.query('INSERT INTO wallet_tx(id,user_id,kind,amount,balance,ref,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      [genId('tx_'),sub.user_id,'membership-grant',Number(sub.coins_per_period),await membershipBalance(client,sub.user_id,time),
-        `会员${sub.last_paid_at?'续费':'首期'} USD 9.99，金币有效30天；订单:${sub.id}；交易:${fields.transID}`,time]);
+      [genId('tx_'),sub.user_id,'membership-grant',Number(sub.coins_per_period),await membershipBalance(client,sub.user_id),
+        `会员${sub.last_paid_at?'续费':'首期'} USD 9.99，金币永久有效；订单:${sub.id}；交易:${fields.transID}`,time]);
     // A paid callback never silently re-enables an already requested/confirmed cancellation.
     const status=['cancel_requested','cancelled'].includes(sub.status)?sub.status:'active';
     await client.query('UPDATE memberships SET status=$1,last_paid_at=$2,updated_at=$2,provider_trans_id=COALESCE(provider_trans_id,$3) WHERE id=$4',
       [status,time,fields.transID,sub.id]);
     return {paid:true,coins:Number(sub.coins_per_period)};
   });
-}
-
-export function startMembershipExpiryWorker() {
-  let running=false;
-  async function tick() {
-    if(running)return;running=true;
-    try {
-      const {rows}=await pool.query('SELECT DISTINCT user_id FROM membership_coin_lots WHERE remaining>0 AND expires_at<=$1 LIMIT 100',[Date.now()]);
-      for(const {user_id} of rows) await withTransaction(async client=>{
-        await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user_id]);
-        await expireUserLots(client,user_id);
-      });
-    } finally {running=false;}
-  }
-  const timer=setInterval(()=>tick().catch(()=>console.error('[membership] expiry retry pending')),60000);
-  timer.unref();
 }
 
 export async function getPublicMembershipPlan() { return publicMembershipPlan(await getConfig()); }

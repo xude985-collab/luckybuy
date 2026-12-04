@@ -692,7 +692,7 @@ for (const detail of [false, true]) {
  });
 }
 
-const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:13,baseCoins:10,bonusCoins:3,validDays:30,termsVersion:'2026-12-03-v1',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
+const memberPlan={id:'monthly-999',name:'会员套餐包',amount:'9.99',coins:13,baseCoins:10,bonusCoins:3,validDays:null,neverExpires:true,termsVersion:'2026-12-04-v2',available:true,support:{email:'support@test.invalid',social:'Telegram @test_support'}};
 async function mockMembership(page, options={}) {
  await page.route('**/api/membership/plan',r=>r.fulfill({json:{ok:true,plan:{...memberPlan,...options.plan}}}));
  await page.route('**/api/membership/me',r=>r.fulfill({json:{ok:true,memberships:options.memberships||[],balance:options.balance||0,lots:options.lots||[]}}));
@@ -730,6 +730,8 @@ for (const width of [390,768,1440]) {
   await page.goto('/terms.html');
   await expect(page.locator('.terms-page')).toContainText('每期 13 枚');
   await expect(page.locator('.terms-page')).toContainText('取消订阅');
+  await expect(page.locator('.terms-page')).toContainText('所有充值金币和免费赠送金币均永久有效');
+  await expect(page.locator('.terms-page')).not.toContainText('30 天');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  });
 }
@@ -784,3 +786,56 @@ test('首次只显示固定充值，成功付款后的账号才显示其他套�
  await page.locator('#custom-amt').fill('87');
  await expect(page.locator('.recharge-btn')).toContainText('$87');
 });
+
+test('付款回跳等待真实成功后自动切换其他金额，首充入口立即消失且重登不再出现',async({page})=>{
+ await mockAPI(page,{rechargeUnlocked:false});await mockMembership(page);
+ let paid=false;
+ await page.route('**/api/wallet/recharge-access',r=>r.fulfill({json:{ok:true,unlocked:paid}}));
+ await page.route('**/api/membership/me',r=>r.fulfill({json:{ok:true,memberships:[{id:'mb_live',status:paid?'active':'pending',coins_per_period:13,last_paid_at:paid?Date.now():null}],balance:paid?13:0,lots:[]}}));
+ await page.goto('/recharge.html?kind=membership&result=pending&id=mb_live');
+ await expect(page.locator('#membership-state')).toContainText('支付待确认');
+ await expect(page.getByRole('heading',{name:'首次充值',exact:true})).toBeVisible();
+ await expect(page.locator('#custom-amt')).toHaveCount(0);
+ paid=true;
+ await expect(page.locator('#custom-amt')).toBeVisible({timeout:10000});
+ await expect(page.locator('.pkg-grid')).toBeVisible();
+ await expect(page.locator('#membership-app')).toBeHidden();
+ await expect(page.locator('#membership-pay')).toHaveCount(0);
+ await expect(page.locator('#recharge-app')).toContainText('首次充值已完成');
+ await page.locator('#custom-amt').fill('87');
+ await expect(page.locator('.recharge-btn')).toContainText('$87');
+ await page.reload();
+ await expect(page.locator('#custom-amt')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'首次充值',exact:true})).toHaveCount(0);
+});
+
+test('金币记录及协议展示永久有效，不显示历史到期日期',async({page})=>{
+ await mockAPI(page);await mockMembership(page,{unlocked:true,memberships:[{id:'mb_permanent',status:'active',last_paid_at:Date.now(),coins_per_period:13}],balance:13,lots:[{amount:13,remaining:13,issued_at:Date.now()-90*86400000,expires_at:Date.now()-60*86400000}]});
+ await page.goto('/recharge.html?view=subscription');
+ await expect(page.locator('#membership-state')).toContainText('所有充值金币和免费赠送金币均永久有效');
+ await expect(page.locator('#membership-state')).toContainText('剩余 13 枚 · 永久有效');
+ await expect(page.locator('#membership-state')).not.toContainText('Invalid Date');
+ await expect(page.locator('#membership-state')).not.toContainText('30');
+ await page.goto('/terms.html');
+ await expect(page.locator('.terms-page')).toContainText('不设使用期限');
+ await expect(page.locator('.terms-page')).not.toContainText('30 天');
+});
+
+for(const width of [390,768,1920]){
+ test(`分类栏右侧显示客服邮箱，切换分类不丢失且不遮挡 ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:900});await mockAPI(page);await mockMembership(page);
+  await page.goto('/index.html');
+  const contact=page.locator('#cat-tabs .catalog-support');
+  await expect(contact).toBeVisible();
+  await expect(contact.getByRole('link')).toHaveAttribute('href','mailto:support@test.invalid');
+  if(width>1100){
+   const layout=await page.evaluate(()=>({tabs:document.querySelector('.category-options').getBoundingClientRect().toJSON(),contact:document.querySelector('.catalog-support').getBoundingClientRect().toJSON(),row:document.querySelector('#cat-tabs').getBoundingClientRect().toJSON()}));
+   expect(layout.contact.left).toBeGreaterThanOrEqual(layout.tabs.right-1);
+   expect(Math.abs(layout.contact.right-layout.row.right)).toBeLessThanOrEqual(2);
+  }
+  await page.locator('.cat-tab').nth(1).click();
+  await expect(contact).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/catalog-support-${width}.png`,fullPage:true});
+ });
+}

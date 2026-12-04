@@ -1,6 +1,7 @@
 /* Member pricing, consent and support. Only signed server notifications grant coins. */
 const Membership = (() => {
-  let plan=null, paying=false, state=null;
+  let plan=null, paying=false, state=null, firstPaymentVerified=false;
+  let stateRequest=null,statePollTimer=null;
   const statuses={pending:'支付待确认',active:'订阅中',cancel_requested:'已申请取消，等待支付平台确认',cancelled:'续费已取消',payment_failed:'支付未成功'};
   const esc=value=>escapeHtml(value);
   function supportHTML() {
@@ -15,6 +16,7 @@ const Membership = (() => {
     document.querySelectorAll('[data-membership-email]').forEach(el=>{
       const email=plan?.support?.email;
       el.innerHTML=email?`客服邮箱：<a href="mailto:${esc(email)}">${esc(email)}</a>`:'';
+      el.hidden=!email;
     });
   }
   function coinBreakdown(){
@@ -30,14 +32,30 @@ const Membership = (() => {
     if(!plan?.support?.email)return '';
     return 'mailto:'+plan.support.email+'?subject='+encodeURIComponent(subject);
   }
-  async function loadState() {
+  function loadState(){
+    if(stateRequest)return stateRequest;
+    stateRequest=refreshState().finally(()=>{stateRequest=null;});
+    return stateRequest;
+  }
+  function scheduleStatePoll(){
+    clearTimeout(statePollTimer);
+    if(document.hidden||firstPaymentVerified)return;
+    if((param('kind')==='membership'&&state===null)||state?.memberships?.some(s=>s.status==='pending'))
+      statePollTimer=setTimeout(loadState,5000);
+  }
+  async function refreshState() {
+    clearTimeout(statePollTimer);
     if(!Store.isLoggedIn())return;
     const result=await Store.request('GET','/membership/me');
     const box=document.getElementById('membership-state');
     if(!box)return;
-    if(!result.ok){box.textContent='会员记录加载失败，请稍后重试';return;}
+    if(!result.ok){box.textContent='会员记录加载失败，请稍后重试';scheduleStatePoll();return;}
     state=result;
-    if((result.memberships||[]).some(s=>s.last_paid_at))window.dispatchEvent(new Event('first-recharge-complete'));
+    if((result.memberships||[]).some(s=>s.last_paid_at)){
+      document.querySelector('#membership-app .first-recharge-offer')?.remove();
+      if(param('view')!=='subscription')document.getElementById('membership-app').hidden=true;
+      if(!firstPaymentVerified){firstPaymentVerified=true;window.dispatchEvent(new Event('first-recharge-complete'));}
+    }
     if(!(result.memberships||[]).some(s=>['pending','active','cancel_requested'].includes(s.status)))
       sessionStorage.removeItem('lb-vm-membership-'+Store.currentUser().id);
     const requestedId=param('kind')==='membership'?param('id'):null;
@@ -45,10 +63,10 @@ const Membership = (() => {
     if(requestedId){
       const title=document.getElementById('payment-status-title'),message=document.getElementById('payment-status-message');
       if(title)title.textContent=selected?.last_paid_at?'会员支付成功':selected?.status==='payment_failed'?'会员支付未成功':'会员支付仍在确认中';
-      if(message)message.textContent=selected?.last_paid_at?'本期金币已发放，请在下方查看余额和有效期。':'以服务器收到的支付结果为准，请勿重复支付；可刷新会员记录或联系客服核对。';
+      if(message)message.textContent=selected?.last_paid_at?'本期金币已发放，永久有效，请在下方查看余额。':'以服务器收到的支付结果为准，请勿重复支付；可刷新会员记录或联系客服核对。';
     }
-    box.innerHTML=`<h3>我的会员金币：${Number(result.balance)||0} 枚</h3><p>会员金币优先使用，充值金币和原免费金币的有效期不受影响。</p>
-      ${(result.lots||[]).map(l=>`<p>剩余 ${Number(l.remaining)} 枚 · ${esc(new Date(Number(l.expires_at)).toLocaleString())} 到期</p>`).join('')}
+    box.innerHTML=`<h3>我的会员金币：${Number(result.balance)||0} 枚</h3><p>所有充值金币和免费赠送金币均永久有效，不会到期清零。</p>
+      ${(result.lots||[]).map(l=>`<p>剩余 ${Number(l.remaining)} 枚 · 永久有效</p>`).join('')}
       ${(result.memberships||[]).map(s=>`<article class="membership-record"><p>${esc(statuses[s.status]||s.status)} · $9.99/月 · 每期 ${Number(s.coins_per_period)} 枚</p><p class="membership-order">订单：${esc(s.id)}</p>
         ${s.status==='pending'&&s.checkout_url?`<a class="btn" href="${esc(s.checkout_url)}">继续原订单支付</a>`:''}
         ${['active','pending'].includes(s.status)?`<button class="btn ghost" data-cancel-membership="${esc(s.id)}">申请取消续费</button>`:''}
@@ -60,6 +78,7 @@ const Membership = (() => {
       toast(result.msg||'申请暂未完成');await loadState();
     };});
     updateButton();
+    scheduleStatePoll();
   }
   async function pay() {
     if(paying)return;
@@ -91,15 +110,15 @@ const Membership = (() => {
     const access=await Store.request('GET','/wallet/recharge-access');
     if(!access.ok){box.innerHTML='<p>充值状态暂时无法读取，请刷新重试。</p>';return;}
     if(access.unlocked===true){
-      if(param('view')!=='subscription'&&param('kind')!=='membership'){box.hidden=true;return;}
+      if(param('view')!=='subscription'){box.hidden=true;return;}
       box.innerHTML='<h2>自动续费管理</h2><div id="membership-state" aria-live="polite">正在读取记录…</div><button class="btn ghost" id="membership-refresh">刷新记录</button><p><a href="terms.html">用户协议</a></p>';
       document.getElementById('membership-refresh').onclick=loadState;
       await loadState();return;
     }
-    box.innerHTML=`<div class="membership-heading"><div><h2>首次充值</h2></div><p class="membership-price">$${esc(plan?.amount||'9.99')}</p></div>
+    box.innerHTML=`<div class="first-recharge-offer"><div class="membership-heading"><div><h2>首次充值</h2></div><p class="membership-price">$${esc(plan?.amount||'9.99')}</p></div>
       <p>${plan?.coins==null?'充值暂未开放。':`充值 <b>$${esc(plan.amount)}</b>，送 <b>${Number(plan.bonusCoins||0)} 个金币</b>，总到账 <b>${Number(plan.coins)} 个金币</b>。`}</p>
       <label class="membership-check"><input id="membership-agree" type="checkbox">同意 <a href="terms.html" target="_blank" rel="noopener">《用户协议》</a> 及 $${esc(plan?.amount||'9.99')}/月自动续费，可取消。</label>
-      <button id="membership-pay" class="btn" disabled>确认充值 $${esc(plan?.amount||'9.99')}</button><p id="membership-availability" role="status">${plan?.available?'':'支付暂未开通'}</p>
+      <button id="membership-pay" class="btn" disabled>确认充值 $${esc(plan?.amount||'9.99')}</button><p id="membership-availability" role="status">${plan?.available?'':'支付暂未开通'}</p></div>
       <details><summary>查看充值记录</summary><div id="membership-state" aria-live="polite">正在读取记录…</div><button class="btn ghost" id="membership-refresh">刷新记录</button></details>`;
     paintPublic();
     box.querySelectorAll('input[type="checkbox"]').forEach(input=>input.onchange=updateButton);
@@ -108,5 +127,6 @@ const Membership = (() => {
     await Store.ready;await loadState();
   }
   mount();
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(statePollTimer);else if(document.getElementById('membership-state'))loadState();});
   return {ready,loadState,pay};
 })();

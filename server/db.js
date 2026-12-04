@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS membership_coin_lots (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, membership_id TEXT NOT NULL,
   payment_trans_id TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0),
   remaining INTEGER NOT NULL CHECK(remaining>=0 AND remaining<=amount),
-  issued_at BIGINT NOT NULL, expires_at BIGINT NOT NULL
+  issued_at BIGINT NOT NULL, expires_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS membership_coin_spends (
   order_id TEXT NOT NULL, lot_id TEXT NOT NULL, amount INTEGER NOT NULL,
@@ -228,6 +228,8 @@ export async function initDB({seed=true} = {}) {
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS request_key TEXT`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS use_free BOOLEAN`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS membership_coins INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE membership_coin_lots ALTER COLUMN expires_at DROP NOT NULL`,
+      `UPDATE membership_coin_lots SET expires_at=NULL WHERE expires_at IS NOT NULL`,
       `ALTER TABLE products ADD COLUMN IF NOT EXISTS pricing JSONB NOT NULL DEFAULT '{}'::jsonb`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at BIGINT`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_account TEXT`,

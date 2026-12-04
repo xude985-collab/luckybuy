@@ -23,7 +23,6 @@ import adminRoutes from './routes/admin.js';
 import showcaseRoutes from './routes/showcase.js';
 import stripeWebhook from './routes/stripe-webhook.js';
 import membershipRoutes, {vmNotify} from './routes/membership.js';
-import {startMembershipExpiryWorker} from './lib/membership.js';
 import { mountStaticSite } from './lib/staticSite.js';
 
 process.on('uncaughtException', (err) => {
@@ -114,5 +113,4 @@ if(process.env.LUCKYBUY_TEST_MODE!=='1')app.listen(PORT, () => {
   logger.info({ port: PORT }, 'Lucky Buy 后端已启动');
   startDrawWorker();
   startPaymentWorker();
-  startMembershipExpiryWorker();
 });

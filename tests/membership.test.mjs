@@ -16,8 +16,7 @@ pool.query=async(sql,args)=>{const release=await lock();try{return await query(s
 const {app}=await import('../server/app.js');
 const {vmSign,verifyVM,usdCents,cashierURL,createVMCheckout,parseVMCheckoutResponse}=await import('../server/lib/vmPay.js');
 const {TERMS_VERSION,publicMembershipPlan}=await import('../server/lib/membership.js');
-const {membershipBalance,expireUserLots}=await import('../server/lib/membershipCoins.js');
-const {withTransaction}=await import('../server/lib/helpers.js');
+const {membershipBalance}=await import('../server/lib/membershipCoins.js');
 const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 let request=0;
@@ -48,6 +47,7 @@ test('VM canonical signing, tampering and exact decimal amounts',()=>{
 test('membership base plus bonus is explicit, validates quantities and preserves legacy totals',()=>{
  const plan=publicMembershipPlan({membershipBaseCoins:10,membershipBonusCoins:3});
  assert.equal(plan.baseCoins,10);assert.equal(plan.bonusCoins,3);assert.equal(plan.coins,13);assert.equal(plan.amount,'9.99');
+ assert.equal(plan.validDays,null);assert.equal(plan.neverExpires,true);
  assert.equal(publicMembershipPlan({membershipCoins:13}).coins,13);
  assert.equal(publicMembershipPlan({membershipBaseCoins:10,membershipBonusCoins:-1}).coins,null);
  assert.equal(publicMembershipPlan({membershipBaseCoins:100000,membershipBonusCoins:1}).coins,null);
@@ -123,7 +123,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='membership-grant'")).rows[0].n),1);
  });
  let product;
- await t.test('member coins are actually spendable and refund into their original expiry',async()=>{
+ await t.test('member coins are spendable and refunds stay permanently available in their original lot',async()=>{
   const p=await api('/admin/products',{name:'VM spend test',category:'cleaning',pricePerShare:1,totalShares:100,freeQuota:5},admin);product=p.data.id;
   const bought=await api('/wallet/buy',{productId:product,shares:3,useFree:false,requestKey:'vm-buy-request-001'},cookie);
   assert.equal(bought.data.ok,true,JSON.stringify(bought));
@@ -141,15 +141,18 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal(await membershipBalance(pool,'u_vm'),26);
   const sub=(await api('/membership/me',undefined,cookie)).data.memberships[0];assert.equal(sub.status,'active');
  });
- await t.test('expiration removes only unused member coins and an expired refund cannot become permanent money',async()=>{
+ await t.test('all coin balances remain available across legacy expiry dates; refunds and migration preserve balances',async()=>{
   const bought=await api('/wallet/buy',{productId:product,shares:3,useFree:false,requestKey:'vm-buy-request-002'},cookie);assert.equal(bought.data.ok,true);
   await pool.query('UPDATE membership_coin_lots SET expires_at=$1',[Date.now()-1]);
-  const wallet=(await api('/wallet',undefined,cookie)).data;assert.equal(wallet.paidBalance,20);assert.equal(wallet.freeBalance,5);
+  const wallet=(await api('/wallet',undefined,cookie)).data;assert.equal(wallet.paidBalance,43);assert.equal(wallet.freeBalance,5);
   const reset=await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'VM expired refund test'},admin);assert.equal(reset.data.ok,true);
-  assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,20);
-  const expired=await withTransaction(async client=>{await client.query("SELECT id FROM users WHERE id='u_vm' FOR UPDATE");return expireUserLots(client,'u_vm');});
-  assert.equal(expired,23);
-  assert.equal(await withTransaction(client=>expireUserLots(client,'u_vm')),0);
+  assert.equal((await api('/wallet',undefined,cookie)).data.paidBalance,46);
+  const {initDB}=await import('../server/db.js');await initDB({seed:false});
+  assert.equal((await pool.query('SELECT count(*) AS n FROM membership_coin_lots WHERE expires_at IS NOT NULL')).rows[0].n,0);
+  assert.equal(await membershipBalance(pool,'u_vm'),26);
+  assert.equal((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='membership-expire'")).rows[0].n,0);
+  const after=(await api('/wallet',undefined,cookie)).data;assert.equal(after.permanentBalance,20);assert.equal(after.freeBalance,5);
+  assert.equal((await api('/membership/me',undefined,cookie)).data.lots.some(l=>Object.hasOwn(l,'expires_at')),false);
  });
  await t.test('users cancel only their own subscription; only admin records provider cancellation',async()=>{
   assert.equal((await api('/membership/admin/requests',undefined,cookie)).status,403);
@@ -162,7 +165,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal((await api('/wallet/vm-notify',notification({transID:'txn-delayed-renewal'}))).raw,'200');
   assert.equal((await api('/membership/me',undefined,cookie)).data.memberships[0].status,'cancelled');
   assert.equal((await api('/wallet/recharge-access',undefined,cookie)).data.unlocked,true);
-  assert.equal(await membershipBalance(pool,'u_vm'),13);
+  assert.equal(await membershipBalance(pool,'u_vm'),39);
  });
  await t.test('explicit gateway suspension closes an unpaid order without credit or automatic retry',async()=>{
   const original=globalThis.fetch;let calls=0;
@@ -175,7 +178,7 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal(result.status,503);assert.equal(result.data.uncertain,false);
   assert.match(result.data.msg,/暂停受理/);assert.equal(calls,1);
   assert.equal((await pool.query('SELECT status FROM memberships WHERE user_id=$1 AND request_key=$2',['u_vm',key])).rows[0].status,'payment_failed');
-  assert.equal(await membershipBalance(pool,'u_vm'),13);
+  assert.equal(await membershipBalance(pool,'u_vm'),39);
   const audit=(await pool.query("SELECT detail FROM admin_audit WHERE action='vm-checkout-rejected'")).rows;
   assert.equal(audit.at(-1).detail.code,'VM_GATEWAY_PAUSED');
   const status=await api('/admin/system-status',undefined,admin);

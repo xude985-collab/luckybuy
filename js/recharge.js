@@ -18,6 +18,7 @@ async function refreshRechargeAccess(){
 }
 
 function renderResult() {
+  if(param('kind')==='membership'&&rechargeUnlocked)return false;
   const result = param('result');
   if (!result) return false;
   const app = document.getElementById('recharge-app');
@@ -93,7 +94,7 @@ function render() {
     </div>`;
   }).join('');
 
-  app.innerHTML = `
+  app.innerHTML = `${param('kind')==='membership'&&rechargeUnlocked?'<p role="status">首次充值已完成，已开放其他充值金额。</p>':''}
     <div class="recharge-balance">
       当前余额：<b>$${Store.totalCoins(u)}</b>
     </div>
@@ -219,7 +220,18 @@ onReady(async () => {
   }
   render();
 });
-window.addEventListener('first-recharge-complete',async()=>{await refreshRechargeAccess();if(!param('result'))render();});
+window.addEventListener('first-recharge-complete',async()=>{
+  await refreshRechargeAccess();
+  if(rechargeUnlocked&&param('view')!=='subscription')document.getElementById('membership-app').hidden=true;
+  if(!param('result')||param('kind')==='membership'){
+    if(rechargeUnlocked&&!packages.length){
+      packages=await Store.getPackages();methods=Store.paymentMethods();
+      selectedMethod=methods.stripe?'stripe':methods.paypal?'paypal':'';
+      selectedAmount=packages[0]?.amount||0;selectedBonus=packages[0]?.bonus||0;
+    }
+    render();
+  }
+});
 
 async function loadRechargeHistory(){
  const box=document.getElementById('recharge-history');if(!box)return;
