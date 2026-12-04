@@ -1,6 +1,7 @@
 import pool from '../db.js';
 import {getConfig, walletTx, withTransaction} from './helpers.js';
 import {vmConfigured, verifyVM, usdCents} from './vmPay.js';
+import {audit} from './operations.js';
 
 export const TERMS_VERSION = '2026-12-04-v3';
 export function publicMembershipPlan(config = {}) {
@@ -45,6 +46,7 @@ export async function processVMNotification(fields) {
     if (old) {
       if (old.membership_id!==sub.id || Number(old.amount_cents)!==amount || old.code!==fields.code)
         throw Object.assign(new Error('VM transaction conflict'),{status:409});
+      await audit(client,'system:payment','vm-notification-replayed',sub.id,{transId:fields.transID,code:fields.code,credited:false});
       return {replayed:true};
     }
     if (!sub.last_paid_at && sub.provider_trans_id && sub.provider_trans_id!==fields.transID)
@@ -54,6 +56,7 @@ export async function processVMNotification(fields) {
       [fields.channelId,fields.transID,sub.id,amount,fields.code,time]);
     if (fields.code!=='00') {
       if (!sub.last_paid_at) await client.query("UPDATE memberships SET status='payment_failed',updated_at=$1 WHERE id=$2",[time,sub.id]);
+      await audit(client,'system:payment','vm-notification-failed',sub.id,{transId:fields.transID,code:fields.code,credited:false});
       return {paid:false};
     }
     const baseCoins=Number(sub.base_coins_per_period),bonusCoins=Number(sub.bonus_coins_per_period);
@@ -66,6 +69,7 @@ export async function processVMNotification(fields) {
     const status=['cancel_requested','cancelled'].includes(sub.status)?sub.status:'active';
     await client.query('UPDATE memberships SET status=$1,last_paid_at=$2,updated_at=$2,provider_trans_id=COALESCE(provider_trans_id,$3) WHERE id=$4',
       [status,time,fields.transID,sub.id]);
+    await audit(client,'system:payment','vm-notification-paid',sub.id,{transId:fields.transID,amountCents:amount,baseCoins,bonusCoins,credited:true});
     return {paid:true,coins:Number(sub.coins_per_period),baseCoins,bonusCoins};
   });
 }

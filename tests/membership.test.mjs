@@ -146,6 +146,8 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM membership_coin_lots")).rows[0].n),0);
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='recharge' AND ref LIKE '%txn-first%'")).rows[0].n),1);
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM wallet_tx WHERE kind='grant' AND ref LIKE '%txn-first%'")).rows[0].n),1);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM admin_audit WHERE action='vm-notification-paid' AND target_id=$1",[id])).rows[0].n),1);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM admin_audit WHERE action='vm-notification-replayed' AND target_id=$1",[id])).rows[0].n),1);
  });
  let product;
  await t.test('first recharge uses the ordinary wallet for spending and permanent refunds',async()=>{
