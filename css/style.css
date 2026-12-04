@@ -753,11 +753,27 @@ td .sku { color: var(--brand-dark); background: #fff3e0; padding: 2px 8px; borde
 }
 .trust-banner .trust-icon { font-size: 16px; flex: none; }
 .trust-banner a { color: var(--brand-dark); font-weight: 600; }
+.trust-banner .trust-copy { flex:1; min-width:0; line-height:1.8; }
 .trust-banner .trust-copy-extra { font: inherit; letter-spacing: inherit; }
-.trust-banner .trust-link {
-  margin-left: auto; white-space: nowrap; font-size: 12px;
-  padding: 3px 10px; background: transparent; border-radius: 12px;
+.trust-banner .trust-button {
+  display:inline-flex; align-items:center; justify-content:center;
+  border:1px solid #e64a19; border-radius:8px; white-space:nowrap;
+  font-weight:700; text-decoration:none; vertical-align:middle;
+  transition:background .15s, box-shadow .15s;
 }
+.trust-banner .trust-brand {
+  min-height:28px; padding:1px 10px; margin:0 3px;
+  background:#fff; color:#c83a0d; font-size:14px;
+  box-shadow:0 2px 4px rgba(183,63,15,.12);
+}
+.trust-banner .trust-link {
+  flex:none; margin-left:auto; min-height:36px; padding:7px 14px;
+  font-size:13px; color:#fff; background:var(--brand-dark);
+  box-shadow:0 3px 7px rgba(183,63,15,.18);
+}
+.trust-banner .trust-brand:hover { background:#fff7ef; }
+.trust-banner .trust-link:hover { background:#cc3e10; }
+.trust-banner .trust-button:focus-visible { outline:3px solid #843000; outline-offset:3px; }
 
 /* ===== 手机适配 ===== */
 @media (max-width: 600px) {
@@ -772,10 +788,11 @@ td .sku { color: var(--brand-dark); background: #fff3e0; padding: 2px 8px; borde
   .topbar a.wallet { font-size: 13px; padding: 5px 14px; border-radius: 6px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 600; margin-left: auto; }
   .topbar .wallet-user { display: none; }
 
-  /* 信任横幅：单行紧凑 */
-  .trust-banner { font-size: 11px; padding: 5px 12px; flex-wrap: nowrap; gap: 6px; overflow: visible; }
-  .trust-banner > span:not(.trust-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-  .trust-banner .trust-link { display: none; }
+  /* 手机上完整展示说明，两个外链按钮均保留。 */
+  .trust-banner { font-size: 11px; padding: 8px 12px; flex-wrap: wrap; align-items:flex-start; gap: 6px; overflow: visible; }
+  .trust-banner > span:not(.trust-icon) { white-space:normal; flex:1 1 calc(100% - 30px); min-width:0; }
+  .trust-banner .trust-icon { margin-top:5px; }
+  .trust-banner .trust-link { margin-left:26px; font-size:12px; }
 
   /* 跑马灯：手机端缩小显示，速度放慢 */
   .marquee { height: 32px; font-size: 12px; }
@@ -950,7 +967,6 @@ td .sku { color: var(--brand-dark); background: #fff3e0; padding: 2px 8px; borde
   .topbar .checkin-link { display: none; }
 
   .trust-banner { font-size: 10px; padding: 5px 10px; }
-  .trust-banner .trust-link { display: none; }
 
   /* 个人中心签到卡 */
   .checkin-card h2 { font-size: 16px !important; }
@@ -1134,7 +1150,6 @@ html:not(.user-is-admin) .topbar .nav-admin { display: none; }
  .home-page .marquee { padding-left:var(--home-gutter); padding-right:var(--home-gutter); }
  .home-page .marquee .label { padding:0 12px 0 0; background:#fff3e0; color:var(--brand-dark); }
  .home-page .trust-banner { padding:8px var(--home-gutter); gap:6px; min-height:40px; }
- .home-page .trust-banner .trust-link { padding-right:0; }
 }
 @media (max-width:900px) {
  .home-layout > .cat-tabs { order:0; margin:0; padding:16px 20px 0; }
