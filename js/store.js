@@ -73,7 +73,7 @@ const Store = (() => {
     if (!resp.ok) data.ok = false;
     diagnostics.push({path:path.split('?')[0],method,status:resp.status,duration:Date.now()-started,requestId:resp.headers.get('X-Request-ID'),time:Date.now()});
     if(diagnostics.length>50)diagnostics.shift();
-    data.status=resp.status;data.uncertain=resp.status>=500||resp.status===429;
+    data.status=resp.status;if(typeof data.uncertain!=='boolean')data.uncertain=resp.status>=500||resp.status===429;
     if(method==='GET')recordError(path,data.ok?null:(data.msg||'加载失败'));
     if(resp.status===401){cache.user=null;}
     return data;
@@ -301,8 +301,8 @@ const Store = (() => {
     if (r.ok && cache.user) cache.user.name = r.name;
     return r;
   }
-  async function recharge(amount, method) {
-    const r = await post('/wallet/recharge', { amount, method: method || 'stripe' });
+  async function recharge(amount, method, requestKey) {
+    const r = await post('/wallet/recharge', { amount, method: method || 'vm',...(requestKey?{requestKey}:{}) });
     if (r.ok && r.url) { location.href = r.url; return r; }
     if (r.ok) await refreshWallet();
     return r;

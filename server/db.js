@@ -171,6 +171,9 @@ CREATE TABLE IF NOT EXISTS recharges (
   method TEXT NOT NULL DEFAULT 'stripe',
   status TEXT NOT NULL,
   stripe_session TEXT,
+  provider_trans_id TEXT,
+  checkout_url TEXT,
+  request_key TEXT,
   created_at BIGINT NOT NULL,
   paid_at BIGINT
 );
@@ -231,6 +234,10 @@ export async function initDB({seed=true} = {}) {
       `ALTER TABLE draws ADD COLUMN IF NOT EXISTS ship_status TEXT NOT NULL DEFAULT 'pending'`,
       `ALTER TABLE draws ADD COLUMN IF NOT EXISTS ship_note TEXT`,
       `ALTER TABLE recharges ADD COLUMN IF NOT EXISTS last_checked_at BIGINT`,
+      `ALTER TABLE recharges ADD COLUMN IF NOT EXISTS provider_trans_id TEXT`,
+      `ALTER TABLE recharges ADD COLUMN IF NOT EXISTS checkout_url TEXT`,
+      `ALTER TABLE recharges ADD COLUMN IF NOT EXISTS request_key TEXT`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_recharge_request ON recharges(user_id,request_key) WHERE request_key IS NOT NULL`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS request_key TEXT`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS use_free BOOLEAN`,

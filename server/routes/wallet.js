@@ -13,6 +13,7 @@ import {paymentMethods} from '../lib/paymentStatus.js';
 import {reconcilePayment} from '../lib/reconcilePayments.js';
 import {bad} from '../lib/operations.js';
 import {rechargeAccess} from '../lib/rechargeAccess.js';
+import {createVMRecharge} from '../lib/vmRecharges.js';
 const router = express.Router();
 router.use(attachUser);
 
@@ -230,8 +231,8 @@ router.post('/recharge', requireAuth, async (req, res, next) => {
     if(!await rechargeAccess(req.user.id))throw bad('请先完成首次固定金额充值，再选择其他充值金额',409);
     const amount = Number(req.body?.amount);
     if(!Number.isSafeInteger(amount))throw bad('充值金额必须为整数');
-    const method = req.body?.method || 'stripe';
-    if (!['stripe', 'paypal'].includes(method)) return res.status(400).json({ ok: false, msg: '不支持的支付方式' });
+    const method = req.body?.method || 'vm';
+    if (!['vm','stripe', 'paypal'].includes(method)) return res.status(400).json({ ok: false, msg: '不支持的支付方式' });
     if (amount < 1) return res.status(400).json({ ok: false, msg: '充值金额至少 $1' });
     if (amount > 5000) return res.status(400).json({ ok: false, msg: '单次充值上限 $5000' });
 
@@ -243,6 +244,7 @@ router.post('/recharge', requireAuth, async (req, res, next) => {
     const methods=paymentMethods();
     const demo=process.env.NODE_ENV!=='production'&&process.env.ALLOW_DEMO_PAYMENTS==='true'&&!methods.stripe&&!methods.paypal;
     if(!methods[method]&&!demo)return res.status(503).json({ok:false,msg:'此支付方式暂未开通，请稍后再试'});
+    if(method==='vm')return res.json(await createVMRecharge({userId:req.user.id,email:req.user.account,amount,bonus,requestKey:req.body.requestKey,ip:req.ip,userAgent:req.get('user-agent')}));
     rid = genId('rc_');
     await pool.query(
       `INSERT INTO recharges (id,user_id,amount,bonus,method,status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
@@ -303,7 +305,7 @@ router.post('/recharge', requireAuth, async (req, res, next) => {
     res.json({ ok: true, url: s.url, rechargeId: rid });
   } catch (e) {
     if (rid) await pool.query(`UPDATE recharges SET status='failed' WHERE id=$1 AND status='pending'`, [rid]).catch(() => {});
-    res.status(e.status||502).json({ok:false,msg:e.status&&e.status<500?e.message:'支付服务暂时不可用，请稍后查询充值记录'});
+    res.status(e.status||502).json({ok:false,msg:e.rechargeId?e.message:e.status&&e.status<500?e.message:'支付服务暂时不可用，请稍后查询充值记录',...(e.rechargeId?{rechargeId:e.rechargeId,uncertain:e.uncertain===true}:{})});
   }
 });
 
@@ -333,7 +335,7 @@ router.get('/paypal-return', requireAuth, async (req, res, next) => {
 router.get('/recharges/:id', requireAuth, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id,amount,bonus,status FROM recharges WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
+      `SELECT id,amount,bonus,method,status,CASE WHEN status='pending' AND method='vm' THEN checkout_url END AS checkout_url FROM recharges WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
     if (!rows.length) return res.status(404).json({ ok: false, msg: '充值记录不存在' });
     res.json({ ok: true, recharge: rows[0] });
   } catch (e) { next(e); }
@@ -388,5 +390,5 @@ function publicDraw(d) {
 
 export default router;
 
-router.get('/recharges',requireAuth,async(req,res,next)=>{try{const page=Math.max(1,parseInt(req.query.page)||1);const {rows}=await pool.query('SELECT id,amount,bonus,method,status,created_at,paid_at FROM recharges WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30 OFFSET $2',[req.user.id,(page-1)*30]);res.json({ok:true,recharges:rows,page})}catch(e){next(e)}});
-router.post('/recharges/:id/refresh',requireAuth,async(req,res,next)=>{try{const rc=(await pool.query('SELECT * FROM recharges WHERE id=$1 AND user_id=$2',[req.params.id,req.user.id])).rows[0];if(!rc)throw bad('充值记录不存在',404);await reconcilePayment(rc);const fresh=(await pool.query('SELECT id,amount,bonus,status FROM recharges WHERE id=$1',[rc.id])).rows[0];res.json({ok:true,recharge:fresh})}catch(e){next(e)}});
+router.get('/recharges',requireAuth,async(req,res,next)=>{try{const page=Math.max(1,parseInt(req.query.page)||1);const {rows}=await pool.query("SELECT id,amount,bonus,method,status,created_at,paid_at,CASE WHEN status='pending' AND method='vm' THEN checkout_url END AS checkout_url FROM recharges WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30 OFFSET $2",[req.user.id,(page-1)*30]);res.json({ok:true,recharges:rows,page})}catch(e){next(e)}});
+router.post('/recharges/:id/refresh',requireAuth,async(req,res,next)=>{try{const rc=(await pool.query('SELECT * FROM recharges WHERE id=$1 AND user_id=$2',[req.params.id,req.user.id])).rows[0];if(!rc)throw bad('充值记录不存在',404);await reconcilePayment(rc);const fresh=(await pool.query("SELECT id,amount,bonus,method,status,CASE WHEN status='pending' AND method='vm' THEN checkout_url END AS checkout_url FROM recharges WHERE id=$1",[rc.id])).rows[0];res.json({ok:true,recharge:fresh})}catch(e){next(e)}});

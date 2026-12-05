@@ -56,6 +56,16 @@ export function usdCents(value) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
+export function validateVMNotification(fields){
+  if(!vmConfigured())throw Object.assign(new Error('VM not configured'),{status:503});
+  if(!verifyVM(fields,process.env.VM_SECRET_KEY)||fields.channelId!==process.env.VM_CHANNEL_ID)
+    throw Object.assign(new Error('VM signature verification failed'),{status:400});
+  for(const key of ['orderNum','transID','code','msg','orderAmount'])
+    if(typeof fields[key]!=='string'||(key!=='msg'&&!fields[key]))throw Object.assign(new Error('Invalid VM callback fields'),{status:400});
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(fields.transID))throw Object.assign(new Error('Invalid VM transaction ID'),{status:400});
+  try{return usdCents(fields.orderAmount);}catch{throw Object.assign(new Error('Invalid VM amount'),{status:400});}
+}
+
 export function cashierURL(value) {
   const url = new URL(value);
   const hosts = (process.env.VM_CASHIER_HOSTS || 'cashier.allpayx.com').split(',').map(s => s.trim());
@@ -73,16 +83,17 @@ export function vmOS(userAgent = '') {
   return 'OTHER';
 }
 
-export async function createVMCheckout({orderNum, email, ip, userAgent, frontUrl, coins}) {
+export async function createVMCheckout({orderNum, email, ip, userAgent, frontUrl, coins,kind='membership',amountCents=999}) {
   if (!vmConfigured()) throw new Error('VM merchant configuration is incomplete');
+  if(!['membership','recharge'].includes(kind)||!Number.isSafeInteger(amountCents)||amountCents<1||amountCents>500000||(kind==='membership'&&amountCents!==999))throw new Error('Invalid VM checkout amount');
   const url = new URL(process.env.VM_API_URL || 'https://www.icashhk.com/v1/payments/pay/vmpay.aspx');
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('VM API requires HTTPS');
   const userIP = String(ip || '').replace(/^::ffff:/, '');
   if (!isIP(userIP)) throw new Error('Invalid buyer IP');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '')) throw new Error('VM requires a buyer email');
   const fields = {
-    channelId:process.env.VM_CHANNEL_ID, orderNum, orderAmount:'9.99', price:'9.99', frontUrl,
-    goodsName:'Lucky Buy Monthly Coin Recharge', detailInfo:`Monthly recharge ${coins} permanent coins`,
+    channelId:process.env.VM_CHANNEL_ID, orderNum, orderAmount:(amountCents/100).toFixed(2), price:kind==='recharge'?'0.00':'9.99', frontUrl,
+    goodsName:kind==='recharge'?'Lucky Buy Coin Recharge':'Lucky Buy Monthly Coin Recharge', detailInfo:`${kind==='recharge'?'One time':'Monthly'} recharge ${coins} permanent coins`,
     osType:vmOS(userAgent), userIP, userID:email, userEmail:email,
   };
   fields.sign = vmSign(fields, process.env.VM_SECRET_KEY);

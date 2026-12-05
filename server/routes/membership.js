@@ -5,6 +5,7 @@ import {getPublicMembershipPlan,processVMNotification,TERMS_VERSION} from '../li
 import {createVMCheckout} from '../lib/vmPay.js';
 import {audit,bad} from '../lib/operations.js';
 import logger from '../lib/logger.js';
+import {processVMRechargeNotification} from '../lib/vmRecharges.js';
 
 const router=express.Router();
 router.get('/plan',async(req,res,next)=>{try{res.json({ok:true,plan:await getPublicMembershipPlan()});}catch(e){next(e);}});
@@ -102,7 +103,7 @@ export async function vmNotify(req,res,next){
   const receipt={orderId:safeId(fields.orderNum),transId:safeId(fields.transID),fieldNames:Object.keys(fields).slice(0,24),contentType:String(req.get('content-type')||'').slice(0,80)};
   logger.info({event:'vm_notification_received',...receipt},'收到VM后台支付通知');
   try{
-    const result=await processVMNotification(req.body);
+    const result=typeof fields.orderNum==='string'&&fields.orderNum.startsWith('rc_')?await processVMRechargeNotification(req.body):await processVMNotification(req.body);
     logger.info({event:'vm_notification_accepted',orderId:receipt.orderId,transId:receipt.transId,replayed:result.replayed===true,credited:result.paid===true},'VM支付通知已处理');
     res.type('text/plain').send('200');
   }catch(e){

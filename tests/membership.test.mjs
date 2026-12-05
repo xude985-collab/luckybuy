@@ -239,3 +239,70 @@ test('VM membership end-to-end with isolated PostgreSQL and a fake gateway',asyn
   assert.equal(calls,1);t.mock.restoreAll();
  });
 });
+
+test('ordinary VM topups use one-time pricing and the same verified callback',async tt=>{
+ const original=globalThis.fetch,created=[];
+ tt.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(String(url).startsWith(origin))return original(url,options);
+  assert.equal(String(url),'https://www.icashhk.com/v1/payments/pay/vmpay.aspx');
+  const fields=JSON.parse(options.body);created.push(fields);
+  assert.equal(fields.price,'0.00');assert.equal(fields.goodsName,'Lucky Buy Coin Recharge');assert.equal(verifyVM(fields,'test-secret-only'),true);
+  assert.ok(fields.orderNum.startsWith('rc_'));assert.equal(new URL(fields.frontUrl).searchParams.get('id'),fields.orderNum);
+  return Response.json({code:'00',orderNum:fields.orderNum,transID:'topup-'+created.length,busContent:'https://www.icashhk.com/topup/'+created.length});
+ });
+ const key='30000000-0000-4000-8000-000000000001';
+ const subBefore=(await pool.query('SELECT status,amount_cents,base_coins_per_period,bonus_coins_per_period FROM memberships WHERE id=$1',[id])).rows[0];
+ const countBefore=Number((await pool.query('SELECT count(*) AS n FROM memberships')).rows[0].n);
+ await api('/admin/config',{recharge_packages:[{amount:20,bonus:1},{amount:50,bonus:3}]},admin);
+ assert.equal((await api('/wallet/recharge',{amount:20,method:'vm',requestKey:key},admin)).status,409);
+ const first=await api('/wallet/recharge',{amount:20,method:'vm',requestKey:key,bonus:9999},cookie);
+ assert.equal(first.status,200,JSON.stringify(first));const topupId=first.data.rechargeId;
+ assert.equal(created[0].orderAmount,'20.00');assert.equal(created.length,1);
+ assert.equal((await api('/wallet/recharge',{amount:20,method:'vm',requestKey:key},cookie)).data.url,first.data.url);assert.equal(created.length,1);
+ assert.equal((await api('/wallet/recharge',{amount:50,method:'vm',requestKey:key},cookie)).status,409);
+ assert.equal((await api('/wallet/recharges/'+topupId,undefined,admin)).status,404);
+ assert.equal((await api('/wallet/recharges/'+topupId+'/refresh',{respCode:'00'},cookie)).data.recharge.status,'pending');
+ assert.equal(await paidBalance(pool,'u_vm'),55);
+ const notify=overrides=>notification({orderNum:topupId,transID:'topup-1',orderAmount:'20.00',...overrides});
+ assert.equal((await api('/wallet/vm-notify',notify({orderAmount:'19.99'}))).status,400);
+ assert.equal((await api('/wallet/vm-notify',notify({transID:'wrong-topup'}))).status,400);
+ assert.equal((await api('/wallet/vm-notify',notify({transID:'txn-first'}))).status,409);
+ assert.equal((await api('/wallet/vm-notify',{...notify(),sign:'0'.repeat(32)})).status,400);
+ failBonusLedger=true;
+ try{assert.equal((await api('/wallet/vm-notify',notify())).status,500);}finally{failBonusLedger=false;}
+ assert.equal(await paidBalance(pool,'u_vm'),55);assert.equal((await api('/wallet',undefined,cookie)).data.freeBalance,14);
+ assert.equal((await api('/wallet/recharges/'+topupId,undefined,cookie)).data.recharge.status,'pending');
+ await api('/admin/config',{recharge_packages:[{amount:20,bonus:9},{amount:50,bonus:3}]},admin);
+ const replies=await Promise.all([api('/wallet/vm-notify',notify()),api('/wallet/vm-notify',notify())]);
+ for(const reply of replies){assert.equal(reply.status,200);assert.equal(reply.raw,'200');}
+ assert.equal(await paidBalance(pool,'u_vm'),75);assert.equal((await api('/wallet',undefined,cookie)).data.freeBalance,15);
+ assert.equal((await api('/wallet/recharges/'+topupId,undefined,cookie)).data.recharge.status,'paid');
+ assert.equal((await api('/wallet/recharge',{amount:20,method:'vm',requestKey:key},cookie)).data.paymentStatus,'paid');
+ assert.equal((await api('/wallet/vm-notify',notify({transID:'topup-extra-charge'}))).status,400);
+ assert.deepEqual((await pool.query('SELECT status,amount_cents,base_coins_per_period,bonus_coins_per_period FROM memberships WHERE id=$1',[id])).rows[0],subBefore);
+ assert.equal(Number((await pool.query('SELECT count(*) AS n FROM memberships')).rows[0].n),countBefore);
+ const custom=await api('/wallet/recharge',{amount:37,method:'vm',requestKey:'30000000-0000-4000-8000-000000000002',bonus:1000},cookie);
+ assert.equal(custom.status,200);assert.equal(created[1].orderAmount,'37.00');
+ assert.equal((await api('/wallet/recharges/'+custom.data.rechargeId,undefined,cookie)).data.recharge.bonus,0);
+ assert.equal((await api('/wallet/vm-notify',notification({orderNum:custom.data.rechargeId,transID:'topup-2',orderAmount:'37.00'}))).raw,'200');
+ assert.equal(await paidBalance(pool,'u_vm'),112);assert.equal((await api('/wallet',undefined,cookie)).data.freeBalance,15);
+ assert.equal((await api('/wallet/recharge',{amount:1.5,method:'vm',requestKey:key},cookie)).status,400);
+});
+
+test('uncertain ordinary checkout stays pending and cannot create a second supplier order',async tt=>{
+ const original=globalThis.fetch;let calls=0;
+ tt.mock.method(globalThis,'fetch',async(url,options)=>{if(String(url).startsWith(origin))return original(url,options);calls++;throw new Error('unknown provider result');});
+ const payload={amount:25,method:'vm',requestKey:'30000000-0000-4000-8000-000000000003'};
+ const result=await api('/wallet/recharge',payload,cookie);assert.equal(result.status,502);assert.equal(result.data.uncertain,true);assert.ok(result.data.rechargeId);
+ const replay=await api('/wallet/recharge',payload,cookie);assert.equal(replay.status,409);assert.equal(replay.data.uncertain,true);assert.equal(replay.data.rechargeId,result.data.rechargeId);assert.equal(calls,1);
+ assert.equal((await api('/wallet/recharges/'+result.data.rechargeId,undefined,cookie)).data.recharge.status,'pending');
+});
+
+test('ordinary supplier rejection closes the order without credit',async tt=>{
+ const original=globalThis.fetch;
+ tt.mock.method(globalThis,'fetch',async(url,options)=>String(url).startsWith(origin)?original(url,options):Response.json({code:'U2',msg:'signature error'}));
+ const result=await api('/wallet/recharge',{amount:26,method:'vm',requestKey:'30000000-0000-4000-8000-000000000004'},cookie);
+ assert.equal(result.status,503);assert.equal(result.data.uncertain,false);
+ assert.equal((await api('/wallet/recharges/'+result.data.rechargeId,undefined,cookie)).data.recharge.status,'failed');
+ assert.equal(await paidBalance(pool,'u_vm'),112);assert.equal((await api('/wallet',undefined,cookie)).data.freeBalance,15);
+});

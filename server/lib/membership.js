@@ -1,6 +1,6 @@
 import pool from '../db.js';
 import {getConfig, walletTx, withTransaction} from './helpers.js';
-import {vmConfigured, verifyVM, usdCents} from './vmPay.js';
+import {vmConfigured, validateVMNotification} from './vmPay.js';
 import {audit} from './operations.js';
 
 export const TERMS_VERSION = '2026-12-04-v3';
@@ -26,15 +26,7 @@ export function publicMembershipPlan(config = {}) {
 }
 
 export async function processVMNotification(fields) {
-  if (!vmConfigured()) throw Object.assign(new Error('VM not configured'),{status:503});
-  if (!verifyVM(fields,process.env.VM_SECRET_KEY) || fields.channelId !== process.env.VM_CHANNEL_ID)
-    throw Object.assign(new Error('VM signature verification failed'),{status:400});
-  for (const key of ['orderNum','transID','code','msg','orderAmount']) {
-    if (typeof fields[key] !== 'string' || (key !== 'msg' && !fields[key])) throw Object.assign(new Error('Invalid VM callback fields'),{status:400});
-  }
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(fields.transID)) throw Object.assign(new Error('Invalid VM transaction ID'),{status:400});
-  let amount;
-  try { amount=usdCents(fields.orderAmount); } catch { throw Object.assign(new Error('Invalid VM amount'),{status:400}); }
+  const amount=validateVMNotification(fields);
   const {rows} = await pool.query('SELECT user_id FROM memberships WHERE id=$1',[fields.orderNum]);
   if (!rows[0]) throw Object.assign(new Error('Unknown VM order'),{status:404});
   return withTransaction(async client => {

@@ -2,14 +2,20 @@
 let packages = [];
 let selectedAmount = 0;
 let selectedBonus = 0;
-let selectedMethod = 'stripe';
+let selectedMethod = 'vm';
 let paying=false;
 let testCreditAccount = '';
 let testCreditUserId = '';
 let testUsersPromise = null;
-let methods={stripe:false,paypal:false};
+let methods={vm:false,stripe:false,paypal:false};
 let rechargeUnlocked=false;
 let rechargeAccessFailed=false;
+let confirmationTimer=null,confirmingPayment=false,awaitingVMConfirmation=false;
+
+function vmAttemptKey(){return 'lb-vm-topup-'+Store.currentUser().id;}
+function readVMAttempt(){try{return JSON.parse(sessionStorage.getItem(vmAttemptKey())||'null');}catch{return null;}}
+function clearVMAttempt(id){const old=readVMAttempt();if(!id||old?.rechargeId===id)sessionStorage.removeItem(vmAttemptKey());}
+function vmRequestKey(amount){let old=readVMAttempt();if(old?.amount!==amount||!/^[-a-f0-9]{36}$/i.test(old?.key||'')){old={amount,key:crypto.randomUUID()};sessionStorage.setItem(vmAttemptKey(),JSON.stringify(old));}return old.key;}
 
 async function refreshRechargeAccess(){
   const result=await Store.request('GET','/wallet/recharge-access');
@@ -30,6 +36,7 @@ function renderResult() {
         <p id="payment-status-message">请稍候，以服务器确认结果为准。</p>
         <a href="index.html" class="btn">去夺宝</a>
         <a href="recharge.html" class="btn ghost" style="margin-left:12px">继续充值</a>
+        <a id="continue-recharge-payment" class="btn" style="margin-left:12px;display:none" hidden>继续原订单支付</a>
       </div>`;
     if(param('kind')==='membership') {
       document.getElementById('payment-status-message').textContent='请查看下方会员记录，支付回跳本身不代表扣款或金币到账。';
@@ -49,27 +56,34 @@ function renderResult() {
 }
 
 async function confirmRecharge() {
+  if(confirmingPayment||document.hidden)return;
+  confirmingPayment=true;clearTimeout(confirmationTimer);
   const id = param('id');
   const title = document.getElementById('payment-status-title');
   const message = document.getElementById('payment-status-message');
   if (!id) {
     title.textContent = '暂无法确认充值记录';
     message.textContent = '请前往个人中心查看余额。';
-    return;
+    confirmingPayment=false;return;
   }
   for (let attempt = 0; attempt < 5; attempt++) {
     const r = attempt===0 ? await Store.refreshRecharge(id) : await Store.getRechargeStatus(id);
-    if (!r.ok) { title.textContent = '查询失败'; message.textContent = r.msg || '请刷新重试'; return; }
+    if (!r.ok||!r.recharge) { title.textContent = '查询失败'; message.textContent = r.msg || '请刷新重试';confirmingPayment=false;return; }
+    awaitingVMConfirmation=r.recharge.method==='vm'&&r.recharge.status==='pending';
+    const resume=document.getElementById('continue-recharge-payment');
+    if(resume){resume.hidden=!awaitingVMConfirmation||!r.recharge.checkout_url;resume.style.display=resume.hidden?'none':'inline-flex';if(!resume.hidden)resume.href=r.recharge.checkout_url;}
     if (r.recharge.status === 'paid') {
       title.textContent = '充值成功'; message.textContent = '金币已到账。';
-      await Store.refreshMe(); renderTopbar('home'); return;
+      clearVMAttempt(id);await Store.refreshMe(); renderTopbar('home');confirmingPayment=false;return;
     }
     if (r.recharge.status === 'failed') {
-      title.textContent = '充值未完成'; message.textContent = '如已扣款，请联系管理员核对。'; return;
+      clearVMAttempt(id);title.textContent = '充值未完成'; message.textContent = '如已扣款，请联系管理员核对。';confirmingPayment=false;return;
     }
     if (attempt < 4) await new Promise(resolve => setTimeout(resolve, 2000));
   }
   title.textContent = '支付仍在确认中'; message.textContent = '到账可能稍有延迟，请稍后刷新确认，勿重复支付。';
+  confirmingPayment=false;
+  if(awaitingVMConfirmation)confirmationTimer=setTimeout(confirmRecharge,5000);
 }
 
 function render() {
@@ -87,7 +101,7 @@ function render() {
 
   const pkgCards = packages.map(p => {
     const active = selectedAmount === p.amount ? 'active' : '';
-    const bonusTag = p.bonus > 0 ? `<span class="pkg-bonus">送 $${p.bonus}</span>` : '';
+    const bonusTag = p.bonus > 0 ? `<span class="pkg-bonus">送 ${p.bonus} 免费金币</span>` : '';
     return `<div class="pkg-card ${active}" onclick="selectPkg(${p.amount}, ${p.bonus})">
       <div class="pkg-amount">$${p.amount}</div>
       ${bonusTag}
@@ -96,7 +110,7 @@ function render() {
 
   app.innerHTML = `${param('kind')==='membership'&&rechargeUnlocked?'<p role="status">首次充值已完成，已开放其他充值金额。</p>':''}
     <div class="recharge-balance">
-      当前余额：<b>$${Store.totalCoins(u)}</b>
+      金币：<b>${u.paidCoins||0}</b> · 免费金币：<b>${u.freeCoins||0}</b>
     </div>
 
     ${u.isAdmin ? `<div class="recharge-section" id="test-credit">
@@ -125,23 +139,24 @@ function render() {
 
     <div class="recharge-section">
       <h3>支付方式</h3>
-      <p>${!methods.stripe&&!methods.paypal?'支付服务暂未开通，请稍后再来；您的余额不受影响。':''}</p><div class="pay-methods">
-        <div class="pay-method ${selectedMethod === 'stripe' ? 'active' : ''}" role="button" aria-disabled="${!methods.stripe}" onclick="selectMethod('stripe')">
+      <p>${!methods.vm&&!methods.stripe&&!methods.paypal?'支付服务暂未开通，请稍后再来；您的余额不受影响。':'本次为单次充值，不新增自动续费。'}</p><div class="pay-methods">
+        ${methods.vm?`<div class="pay-method active" role="button" aria-disabled="false" onclick="selectMethod('vm')"><span class="pay-icon">💳</span><span>信用卡 / 借记卡</span><span class="pay-via">安全支付</span></div>`:''}
+        ${!methods.vm&&methods.stripe?`<div class="pay-method ${selectedMethod === 'stripe' ? 'active' : ''}" role="button" aria-disabled="false" onclick="selectMethod('stripe')">
           <span class="pay-icon">💳</span>
           <span>信用卡 / 借记卡${methods.stripe?'':'（未开通）'}</span>
           <span class="pay-via">via Stripe</span>
-        </div>
-        <div class="pay-method ${selectedMethod === 'paypal' ? 'active' : ''}" role="button" aria-disabled="${!methods.paypal}" onclick="selectMethod('paypal')">
+        </div>`:''}
+        ${!methods.vm&&methods.paypal?`<div class="pay-method ${selectedMethod === 'paypal' ? 'active' : ''}" role="button" aria-disabled="false" onclick="selectMethod('paypal')">
           <span class="pay-icon">🅿️</span>
           <span>PayPal${methods.paypal?'':'（未开通）'}</span>
           <span class="pay-via">PayPal Checkout</span>
-        </div>
+        </div>`:''}
       </div>
     </div>
 
     <div class="recharge-summary">
       ${selectedAmount > 0
-        ? `<span>充值 <b>$${selectedAmount}</b> 到账充值金币${selectedBonus > 0 ? `，另赠 <b>$${selectedBonus}</b> 免费金币` : ''}</span>`
+        ? `<span>支付 <b>$${selectedAmount}</b>，到账 <b>${selectedAmount}</b> 个充值金币${selectedBonus > 0 ? `，另赠 <b>${selectedBonus}</b> 个免费金币` : ''}</span>`
         : '<span style="color:var(--muted)">请选择套餐或输入金额</span>'}
     </div>
 
@@ -183,7 +198,7 @@ function updateSummary() {
   document.querySelectorAll('.pkg-card').forEach((card, i) => card.classList.toggle('active', packages[i].amount === selectedAmount));
   const summary = document.querySelector('.recharge-summary');
   if (summary) summary.textContent = selectedAmount > 0
-    ? `充值 $${selectedAmount}，赠送 ${selectedBonus} 免费金币` : '请选择套餐或输入金额';
+    ? `支付 $${selectedAmount}，到账 ${selectedAmount} 个充值金币，赠送 ${selectedBonus} 个免费金币` : '请选择套餐或输入金额';
   const btn = document.querySelector('.recharge-btn');
   if (btn) {
     btn.disabled = paying || !methods[selectedMethod] || selectedAmount < 1 || selectedAmount > 5000;
@@ -198,7 +213,14 @@ async function doPay() {
   paying=true;
   const btn = document.querySelector('.recharge-btn');
   if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
-  const r = await Store.recharge(selectedAmount, selectedMethod);
+  const r = await Store.recharge(selectedAmount, selectedMethod,selectedMethod==='vm'?vmRequestKey(selectedAmount):undefined);
+  if(selectedMethod==='vm'){
+    const attempt=readVMAttempt();if(attempt&&r.rechargeId)sessionStorage.setItem(vmAttemptKey(),JSON.stringify({...attempt,rechargeId:r.rechargeId}));
+    if(r.ok&&r.paymentStatus==='paid'){clearVMAttempt();paying=false;location.href='recharge.html?result=success&id='+encodeURIComponent(r.rechargeId);return;}
+    if(!r.ok&&r.uncertain&&r.rechargeId){paying=false;location.href='recharge.html?result=pending&id='+encodeURIComponent(r.rechargeId);return;}
+    if(!r.ok&&!r.uncertain)clearVMAttempt();
+  }
+  if(r.ok&&r.url){paying=false;updateSummary();return;}
   if (r.ok && r.simulated) {
     toast(r.msg);
     setTimeout(() => location.href = 'recharge.html?result=success&id=' + encodeURIComponent(r.rechargeId), 500);
@@ -213,7 +235,7 @@ onReady(async () => {
   if (param('result')) { render(); return; }
   packages = await Store.getPackages();
   methods=Store.paymentMethods();
-  selectedMethod=methods.stripe?'stripe':methods.paypal?'paypal':'';
+  selectedMethod=methods.vm?'vm':methods.stripe?'stripe':methods.paypal?'paypal':'';
   if (packages.length && !selectedAmount) {
     selectedAmount = packages[0].amount;
     selectedBonus = packages[0].bonus || 0;
@@ -226,7 +248,7 @@ window.addEventListener('first-recharge-complete',async()=>{
   if(!param('result')||param('kind')==='membership'){
     if(rechargeUnlocked&&!packages.length){
       packages=await Store.getPackages();methods=Store.paymentMethods();
-      selectedMethod=methods.stripe?'stripe':methods.paypal?'paypal':'';
+      selectedMethod=methods.vm?'vm':methods.stripe?'stripe':methods.paypal?'paypal':'';
       selectedAmount=packages[0]?.amount||0;selectedBonus=packages[0]?.bonus||0;
     }
     render();
@@ -236,9 +258,13 @@ window.addEventListener('first-recharge-complete',async()=>{
 async function loadRechargeHistory(){
  const box=document.getElementById('recharge-history');if(!box)return;
  const r=await Store.getRechargeHistory();if(!r.ok){box.textContent=r.msg||'读取失败';return;}
+ const attempt=readVMAttempt();if(attempt?.rechargeId&&r.recharges?.some(rc=>rc.id===attempt.rechargeId&&['paid','failed'].includes(rc.status)))clearVMAttempt(attempt.rechargeId);
  const names={pending:'等待确认',paid:'已到账',failed:'未完成'};
- box.innerHTML=(r.recharges||[]).map(rc=>`<p>${escapeHtml(new Date(Number(rc.created_at)).toLocaleString())} · ${rc.method==='admin-test'?'测试充值（未付款） · ':''}$${rc.amount} · ${names[rc.status]||escapeHtml(rc.status)} ${rc.status==='pending'?`<a href="recharge.html?result=pending&id=${encodeURIComponent(rc.id)}">查询到账</a>`:''}</p>`).join('')||'暂无充值记录';
+ box.innerHTML=(r.recharges||[]).map(rc=>`<p>${escapeHtml(new Date(Number(rc.created_at)).toLocaleString())} · ${rc.method==='admin-test'?'测试充值（未付款） · ':''}$${rc.amount} · ${names[rc.status]||escapeHtml(rc.status)} ${rc.status==='pending'?`${rc.method==='vm'&&rc.checkout_url?`<a href="${escapeHtml(rc.checkout_url)}">继续支付</a> · `:''}<a href="recharge.html?result=pending&id=${encodeURIComponent(rc.id)}">查询到账</a>`:''}</p>`).join('')||'暂无充值记录';
 }
+
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(confirmationTimer);else if(param('kind')!=='membership'&&param('id')&&document.getElementById('payment-status-title'))confirmRecharge();});
+window.addEventListener('pageshow',event=>{if(event.persisted){paying=false;updateSummary();}});
 
 let testCrediting=false;
 async function testCredit(amount){
