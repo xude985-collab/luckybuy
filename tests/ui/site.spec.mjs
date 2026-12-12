@@ -69,6 +69,30 @@ for (const width of [320, 390, 768, 1024, 1440]) {
   });
 }
 
+test('商品连接缓慢时显示恢复入口，同一请求恢复后自动展示商品', async ({ page }) => {
+  await mockAPI(page);
+  await page.clock.install();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route('**/api/shop/catalog?**', async route => {
+    calls++;
+    await pending;
+    await route.fulfill({ json: { ok: true, products: [product], total: 1, pages: 1 } });
+  });
+  await page.goto('/index.html');
+  await expect.poll(() => calls).toBe(1);
+  await page.clock.runFor(8100);
+  await expect(page.locator('.catalog-loading')).toContainText('连接商品服务较慢');
+  await page.getByRole('button', { name: '重新连接', exact: true }).click();
+  expect(calls).toBe(1);
+  release();
+  await expect(page.locator('.card .name')).toHaveText(product.name);
+  await expect(page.locator('.catalog-loading')).toHaveCount(0);
+  await page.clock.runFor(8100);
+  await expect(page.locator('.catalog-loading')).toHaveCount(0);
+});
+
 test('刷新失败保留缓存，并合并并发读取', async ({ page }) => {
   await mockAPI(page); await page.goto('/index.html');
   await expect(page.locator('.card .name')).toHaveText(product.name);

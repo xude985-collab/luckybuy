@@ -169,6 +169,7 @@ function selectCat(key) {
 
 let gridRequest=0;
 let catalogRetryTimer = null;
+let catalogSlowTimer = null;
 let catalogFailures = 0;
 let displayedCatalogKey = '';
 let homeDrawingIds = [];
@@ -200,6 +201,7 @@ async function pollHomeDraws() {
 }
 async function renderGrid({ resetQuantities = false } = {}) {
   clearTimeout(catalogRetryTimer);
+  clearTimeout(catalogSlowTimer);
   const seq=++gridRequest;
   const requestedKey = `${activeCat}:${currentPage}`;
   const grid=document.getElementById('grid');
@@ -214,8 +216,22 @@ async function renderGrid({ resetQuantities = false } = {}) {
     }
   }
   grid.querySelectorAll('.card-buy-btn').forEach(button => { button.disabled = true; });
+  catalogSlowTimer = setTimeout(() => {
+    if (seq !== gridRequest) return;
+    const loading = grid.querySelector('.catalog-loading');
+    if (!loading) return;
+    loading.querySelector('p').textContent = '连接商品服务较慢，正在尝试恢复…';
+    if (!loading.querySelector('button')) {
+      const retry = document.createElement('button');
+      retry.className = 'btn ghost';
+      retry.textContent = '重新连接';
+      retry.onclick = () => { renderGrid(); recoverHomeSections(); };
+      loading.append(retry);
+    }
+  }, 8000);
   const r=await Store.catalog(currentPage,PAGE_SIZE,activeCat).catch(() => ({ok:false}));
   if(seq!==gridRequest)return;
+  clearTimeout(catalogSlowTimer);
   document.body.classList.remove('home-catalog-loading');
   grid.setAttribute('aria-busy', 'false');
   if(!r.ok){
