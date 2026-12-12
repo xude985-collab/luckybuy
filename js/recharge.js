@@ -66,10 +66,17 @@ async function confirmRecharge() {
     message.textContent = '请前往个人中心查看余额。';
     confirmingPayment=false;return;
   }
+  let creationPending=false;
   for (let attempt = 0; attempt < 5; attempt++) {
     const r = attempt===0 ? await Store.refreshRecharge(id) : await Store.getRechargeStatus(id);
     if (!r.ok||!r.recharge) { title.textContent = '查询失败'; message.textContent = r.msg || '请刷新重试';confirmingPayment=false;return; }
     awaitingVMConfirmation=r.recharge.method==='vm'&&r.recharge.status==='pending';
+    creationPending=awaitingVMConfirmation&&!r.recharge.checkout_url;
+    if(creationPending){
+      const saved=readVMAttempt();
+      title.textContent='支付订单创建待确认';
+      message.textContent=saved?.rechargeId===id&&saved.lastError?saved.lastError:'尚未取得收银台链接，请联系客服核对，确认前请勿重复支付。';
+    }
     const resume=document.getElementById('continue-recharge-payment');
     if(resume){resume.hidden=!awaitingVMConfirmation||!r.recharge.checkout_url;resume.style.display=resume.hidden?'none':'inline-flex';if(!resume.hidden)resume.href=r.recharge.checkout_url;}
     if (r.recharge.status === 'paid') {
@@ -81,7 +88,7 @@ async function confirmRecharge() {
     }
     if (attempt < 4) await new Promise(resolve => setTimeout(resolve, 2000));
   }
-  title.textContent = '支付仍在确认中'; message.textContent = '到账可能稍有延迟，请稍后刷新确认，勿重复支付。';
+  if(!creationPending){title.textContent = '支付仍在确认中'; message.textContent = '到账可能稍有延迟，请稍后刷新确认，勿重复支付。';}
   confirmingPayment=false;
   if(awaitingVMConfirmation)confirmationTimer=setTimeout(confirmRecharge,5000);
 }
@@ -215,7 +222,7 @@ async function doPay() {
   if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
   const r = await Store.recharge(selectedAmount, selectedMethod,selectedMethod==='vm'?vmRequestKey(selectedAmount):undefined);
   if(selectedMethod==='vm'){
-    const attempt=readVMAttempt();if(attempt&&r.rechargeId)sessionStorage.setItem(vmAttemptKey(),JSON.stringify({...attempt,rechargeId:r.rechargeId}));
+    const attempt=readVMAttempt();if(attempt&&r.rechargeId)sessionStorage.setItem(vmAttemptKey(),JSON.stringify({...attempt,rechargeId:r.rechargeId,lastError:!r.ok?r.msg:undefined}));
     if(r.ok&&r.paymentStatus==='paid'){clearVMAttempt();paying=false;location.href='recharge.html?result=success&id='+encodeURIComponent(r.rechargeId);return;}
     if(!r.ok&&r.uncertain&&r.rechargeId){paying=false;location.href='recharge.html?result=pending&id='+encodeURIComponent(r.rechargeId);return;}
     if(!r.ok&&!r.uncertain)clearVMAttempt();

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
+import logger from './logger.js';
 
 // MD5 was accepted by the live gateway. Use the supported protocol by default;
 // explicit, unsupported overrides must still prevent checkout.
@@ -24,6 +25,8 @@ export async function parseVMCheckoutResponse(response,orderNum){
   try{result=JSON.parse(text.replace(/^\uFEFF/,'').trim());}catch{
     if(/^春节期间暂停计费/.test(text.trim()))
       throw rejectedCheckout('VM_GATEWAY_PAUSED',response.status,'收款渠道暂时暂停受理，请稍后再试');
+    if(response.status>=500&&/<title>\s*(?:编译错误|Compilation Error)\s*<\/title>/i.test(text))
+      throw Object.assign(new Error('VM gateway compilation error'),{code:'VM_GATEWAY_COMPILE_ERROR',httpStatus:response.status,publicMessage:'收款接口程序异常，支付订单状态待确认，请联系客服，勿重复支付'});
     throw new Error('VM returned an unrecognized checkout response');
   }
   if(!response.ok)throw new Error('VM checkout request failed');
@@ -98,9 +101,20 @@ export async function createVMCheckout({orderNum, email, ip, userAgent, frontUrl
   };
   fields.sign = vmSign(fields, process.env.VM_SECRET_KEY);
   // Never retry a payment-creation POST: a timeout can mean the provider created it.
-  const response = await fetch(url, {
-    method:'POST', headers:{'Content-Type':'application/json; charset=UTF-8'}, body:JSON.stringify(fields),
-    signal:AbortSignal.timeout(20000), redirect:'error',
-  });
-  return parseVMCheckoutResponse(response,orderNum);
+  const started=Date.now();
+  logger.info({event:'vm_checkout_requested',orderId:orderNum,kind,amountCents,host:url.hostname},'向VM发起支付下单');
+  try{
+    const response = await fetch(url, {
+      method:'POST', headers:{'Content-Type':'application/json; charset=UTF-8'}, body:JSON.stringify(fields),
+      signal:AbortSignal.timeout(20000), redirect:'error',
+    });
+    logger.info({event:'vm_checkout_response',orderId:orderNum,httpStatus:response.status,ms:Date.now()-started},'VM下单响应');
+    const checkout=await parseVMCheckoutResponse(response,orderNum);
+    logger.info({event:'vm_checkout_created',orderId:orderNum,transId:checkout.transID,ms:Date.now()-started},'VM收银台已创建');
+    return checkout;
+  }catch(error){
+    const safeCode=value=>typeof value==='string'&&/^[A-Z0-9_]{1,64}$/.test(value)?value:undefined;
+    logger.warn({event:'vm_checkout_failed',orderId:orderNum,code:safeCode(error.code),networkCode:safeCode(error.cause?.code),httpStatus:error.httpStatus,ms:Date.now()-started},'VM下单未完成');
+    throw error;
+  }
 }

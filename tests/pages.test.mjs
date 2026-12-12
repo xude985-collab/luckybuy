@@ -34,6 +34,21 @@ test('Pages proxy returns a controlled error when backend is unreachable', async
   assert.equal((await response.json()).ok, false);
 });
 
+test('payment application errors preserve the pending order and are never replayed', async t => {
+  let writes=0;
+  const failure={ok:false,uncertain:true,rechargeId:'rc_pending',msg:'收款接口程序异常'};
+  t.mock.method(globalThis,'fetch',async request=>{
+    if(request.url.endsWith('/api/health'))return Response.json({ok:true});
+    writes++;
+    return Response.json(failure,{status:502});
+  });
+  const response=await worker.fetch(new Request('https://luckybuy.vip/api/wallet/recharge',{method:'POST',body:'{}'}),{});
+  assert.equal(response.status,502);
+  assert.deepEqual(await response.json(),failure);
+  assert.equal(writes,1);
+  assert.equal(response.headers.get('Cache-Control'),'no-store');
+});
+
 test('Pages proxy reports upstream security challenge without replaying a write', async t => {
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async request => {

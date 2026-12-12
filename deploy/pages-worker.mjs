@@ -65,7 +65,12 @@ export default {
         const target = new URL(url.pathname+url.search,origin);
         try {
           const upstream = await fetch(new Request(target,{method:request.method,headers,body:read?undefined:request.body,redirect:'manual',duplex:'half',signal:AbortSignal.timeout(read?12000:60000)}));
-          if (transient(upstream)) {
+          const failed = transient(upstream);
+          if (failed) healthy.until = 0;
+          // Application JSON carries payment order IDs and uncertainty state.
+          // Preserve it on writes; replaying or replacing it can lose an order.
+          const applicationJSON = upstream.headers.get('content-type')?.includes('application/json');
+          if (failed && (replaySafe || !applicationJSON || upstream.headers.get('cf-mitigated') === 'challenge')) {
             healthy.until = 0;
             console.warn(JSON.stringify({event:'upstream_failure',requestId:trace,path:url.pathname,method:request.method,origin,status:upstream.status,ms:Date.now()-started}));
             await upstream.body?.cancel();

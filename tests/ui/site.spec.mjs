@@ -287,6 +287,24 @@ test('普通VM充值明确拒绝后可重新下单，未知结果保留原请求
  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('lb-vm-topup-u_test')).key)).toBe(payloads[1].requestKey);
 });
 
+test('收款接口异常保留订单及具体提示，不显示为充值成功或自动重发',async({page})=>{
+ await mockAPI(page);await page.clock.install();
+ await page.route('**/api/wallet/packages',r=>r.fulfill({json:{ok:true,methods:{vm:true},packages:[{amount:20,bonus:1}]}}));
+ let writes=0;
+ await page.route('**/api/wallet/recharge',r=>{writes++;return r.fulfill({status:502,json:{ok:false,uncertain:true,rechargeId:'rc_compile_error',msg:'收款接口程序异常，请联系客服，勿重复支付'}});});
+ const status=r=>r.fulfill({json:{ok:true,recharge:{id:'rc_compile_error',method:'vm',status:'pending',amount:20,bonus:1,checkout_url:null}}});
+ await page.route('**/api/wallet/recharges/rc_compile_error',status);
+ await page.route('**/api/wallet/recharges/rc_compile_error/refresh',status);
+ await page.goto('/recharge.html');await page.locator('.recharge-btn').click();
+ await expect(page).toHaveURL(/result=pending&id=rc_compile_error/);
+ await expect(page.locator('#payment-status-title')).toHaveText('支付订单创建待确认');
+ await expect(page.locator('#payment-status-message')).toContainText('收款接口程序异常');
+ await page.clock.runFor(16000);
+ await expect(page.locator('#payment-status-message')).toContainText('收款接口程序异常');
+ await expect(page.locator('#continue-recharge-payment')).toBeHidden();
+ expect(writes).toBe(1);
+});
+
 test('普通充值只根据服务端到账状态更新余额，待确认时保留原订单入口',async({page})=>{
  await mockAPI(page);let paid=false;
  await page.route('**/api/wallet',r=>r.fulfill({json:{ok:true,paidBalance:paid?120:100,freeBalance:paid?11:10,tx:[]}}));

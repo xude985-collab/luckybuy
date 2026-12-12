@@ -33,6 +33,17 @@ let cookie,admin,id;
 const body=()=>({requestKey:'10000000-0000-4000-8000-000000000001',termsVersion:TERMS_VERSION,planAmount:'9.99',planCoins:13,planBaseCoins:10,planBonusCoins:3,agreeTerms:true,agreeRecurring:true});
 const notification=(overrides={})=>{const fields={channelId:'test-channel',orderNum:id,transID:'txn-first',code:'00',msg:'success',orderAmount:'9.99',...overrides};fields.sign=vmSign(fields,process.env.VM_SECRET_KEY);return fields;};
 
+test('VM compilation failure reports a safe error and preserves uncertain payment state',async()=>{
+ await assert.rejects(parseVMCheckoutResponse(new Response('<html><title>编译错误</title><p>CS1026: private gateway source</p></html>',{status:500}),'rc_example'),error=>{
+  assert.equal(error.code,'VM_GATEWAY_COMPILE_ERROR');
+  assert.equal(error.httpStatus,500);
+  assert.notEqual(error.definiteRejection,true);
+  assert.match(error.publicMessage,/接口程序异常/);
+  assert.doesNotMatch(error.publicMessage,/private gateway source/);
+  return true;
+ });
+});
+
 test('VM canonical signing, tampering and exact decimal amounts',()=>{
  const fields={z:'中文',A:'1',a:'',sign:'ignored'};
  const expected=crypto.createHash('md5').update('A=1&a=&z=中文&key=secret').digest('hex').toUpperCase();
@@ -296,6 +307,25 @@ test('uncertain ordinary checkout stays pending and cannot create a second suppl
  const result=await api('/wallet/recharge',payload,cookie);assert.equal(result.status,502);assert.equal(result.data.uncertain,true);assert.ok(result.data.rechargeId);
  const replay=await api('/wallet/recharge',payload,cookie);assert.equal(replay.status,409);assert.equal(replay.data.uncertain,true);assert.equal(replay.data.rechargeId,result.data.rechargeId);assert.equal(calls,1);
  assert.equal((await api('/wallet/recharges/'+result.data.rechargeId,undefined,cookie)).data.recharge.status,'pending');
+});
+
+test('ordinary gateway compilation failure is recorded without credit or retry',async tt=>{
+ const original=globalThis.fetch;let calls=0;
+ tt.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(String(url).startsWith(origin))return original(url,options);
+  calls++;return new Response('<html><title>编译错误</title>CS1026</html>',{status:500});
+ });
+ const payload={amount:27,method:'vm',requestKey:'30000000-0000-4000-8000-000000000005'};
+ const result=await api('/wallet/recharge',payload,cookie);
+ assert.equal(result.status,502);assert.equal(result.data.uncertain,true);
+ assert.match(result.data.msg,/收款接口程序异常/);
+ const replay=await api('/wallet/recharge',payload,cookie);
+ assert.equal(replay.data.rechargeId,result.data.rechargeId);assert.equal(calls,1);
+ const order=(await api('/wallet/recharges/'+result.data.rechargeId,undefined,cookie)).data.recharge;
+ assert.equal(order.status,'pending');assert.equal(order.checkout_url,null);
+ const audit=(await pool.query("SELECT detail FROM admin_audit WHERE target_id=$1 AND action='vm-recharge-create-unconfirmed'",[result.data.rechargeId])).rows;
+ assert.equal(audit.length,1);assert.equal(audit[0].detail.code,'VM_GATEWAY_COMPILE_ERROR');
+ assert.equal(await paidBalance(pool,'u_vm'),112);assert.equal((await api('/wallet',undefined,cookie)).data.freeBalance,15);
 });
 
 test('ordinary supplier rejection closes the order without credit',async tt=>{

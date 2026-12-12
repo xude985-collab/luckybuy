@@ -39,7 +39,8 @@ export async function createVMRecharge({userId,email,amount,bonus,requestKey,ip,
       const changed=await client.query("UPDATE recharges SET status='failed' WHERE id=$1 AND status='pending' RETURNING id",[order.id]);
       if(changed.rows.length)await audit(client,'system:payment','vm-recharge-create-rejected',order.id,{code:cause.code,httpStatus:cause.httpStatus});
     });
-    const error=bad(cause.definiteRejection?cause.publicMessage:'支付订单结果待确认，请查询充值记录，勿重复支付',cause.definiteRejection?503:502);
+    if(cause.code==='VM_GATEWAY_COMPILE_ERROR')await withTransaction(client=>audit(client,'system:payment','vm-recharge-create-unconfirmed',order.id,{code:cause.code,httpStatus:cause.httpStatus,credited:false}));
+    const error=bad(cause.publicMessage||'支付订单结果待确认，请查询充值记录，勿重复支付',cause.definiteRejection?503:502);
     error.rechargeId=order.id;error.uncertain=!cause.definiteRejection;throw error;
   }
 }
