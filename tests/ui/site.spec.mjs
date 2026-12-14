@@ -275,6 +275,54 @@ for(const width of [390,1440]){
  });
 }
 
+for(const width of [390,1440]){
+ test(`旧充值待确认时可明确新建同额充值，保留旧记录 ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:950});await mockAPI(page);
+  const oldKey='50000000-0000-4000-8000-000000000001';
+  await page.addInitScript(({oldKey})=>{
+   if(!sessionStorage.getItem('old-attempt-seeded')){
+    sessionStorage.setItem('old-attempt-seeded','1');
+    sessionStorage.setItem('lb-vm-topup-u_test',JSON.stringify({amount:20,key:oldKey,rechargeId:'rc_old'}));
+   }
+  },{oldKey});
+  const records=[{id:'rc_old',method:'vm',status:'pending',amount:20,bonus:1,created_at:1797073129838,checkout_url:null}];
+  const payloads=[];
+  await page.route('**/api/wallet/packages',r=>r.fulfill({json:{ok:true,methods:{vm:true},packages:[{amount:20,bonus:1}]}}));
+  await page.route('**/api/wallet/recharges',r=>r.fulfill({json:{ok:true,recharges:records}}));
+  const status=r=>r.fulfill({json:{ok:true,recharge:records[0]}});
+  await page.route('**/api/wallet/recharges/rc_old',status);
+  await page.route('**/api/wallet/recharges/rc_old/refresh',status);
+  await page.route('**/api/wallet/recharge',r=>{
+   const payload=r.request().postDataJSON();payloads.push(payload);
+   if(payload.requestKey===oldKey)return r.fulfill({status:409,json:{ok:false,uncertain:true,rechargeId:'rc_old',msg:'原订单结果待确认'}});
+   records.push({id:'rc_new',method:'vm',status:'pending',amount:20,bonus:1,created_at:Date.now(),checkout_url:'https://www.icashhk.com/new-20-checkout'});
+   return r.fulfill({json:{ok:true,rechargeId:'rc_new',url:records[1].checkout_url}});
+  });
+  await page.route('https://www.icashhk.com/new-20-checkout',r=>r.fulfill({contentType:'text/html',body:'<h1>20 USD 收银台</h1>'}));
+  await page.goto('/recharge.html');
+  await expect(page.locator('#pending-vm-recharge')).toContainText('rc_old');
+  await expect(page.locator('.recharge-btn')).toHaveText('查询上次充值 $20');
+  await page.locator('.recharge-btn').click();
+  await expect(page).toHaveURL(/result=pending&id=rc_old/);
+  await expect(page.locator('#payment-result-icon')).toHaveText('⏳');
+  await expect(page.locator('#payment-order-info')).toContainText('rc_old');
+  await page.locator('#start-new-recharge').click();
+  await expect(page).toHaveURL(/recharge.html\?amount=20$/);
+  await expect(page.locator('#pending-vm-recharge')).toBeHidden();
+  await expect(page.locator('.recharge-btn')).toHaveText('立即支付 $20');
+  expect(records).toHaveLength(1);
+  await page.locator('.recharge-btn').click();
+  await expect(page).toHaveURL('https://www.icashhk.com/new-20-checkout');
+  expect(payloads).toHaveLength(2);expect(payloads[1].requestKey).not.toBe(oldKey);
+  expect(records).toHaveLength(2);expect(records[0].status).toBe('pending');
+  await page.goto('/recharge.html');
+  await expect(page.locator('#recharge-history a[href*="id=rc_old"]')).toBeVisible();
+  await expect(page.locator('#recharge-history a[href*="id=rc_new"]')).toBeVisible();
+  await expect(page.locator('.recharge-btn')).toHaveText('继续上次支付 $20');
+  await page.screenshot({path:`test-results/recharge-new-intent-${width}.png`,fullPage:true});
+ });
+}
+
 test('普通VM充值明确拒绝后可重新下单，未知结果保留原请求查询',async({page})=>{
  await mockAPI(page);await page.route('**/api/wallet/packages',r=>r.fulfill({json:{ok:true,methods:{vm:true},packages:[{amount:20,bonus:1}]}}));
  const payloads=[];
@@ -299,6 +347,7 @@ test('收款接口异常保留订单及具体提示，不显示为充值成功�
  await expect(page).toHaveURL(/result=pending&id=rc_compile_error/);
  await expect(page.locator('#payment-status-title')).toHaveText('支付订单创建待确认');
  await expect(page.locator('#payment-status-message')).toContainText('收款接口程序异常');
+ await expect(page.locator('#payment-result-icon')).toHaveText('⏳');
  await page.clock.runFor(16000);
  await expect(page.locator('#payment-status-message')).toContainText('收款接口程序异常');
  await expect(page.locator('#continue-recharge-payment')).toBeHidden();
@@ -317,6 +366,7 @@ test('普通充值只根据服务端到账状态更新余额，待确认时保�
  await expect(page.locator('#payment-status-title')).not.toHaveText('充值成功');
  paid=true;
  await expect(page.locator('#payment-status-title')).toHaveText('充值成功',{timeout:12000});
+ await expect(page.locator('#payment-result-icon')).toHaveText('✅');
  await expect(page.locator('#topbar-wallet')).toContainText('120');await expect(page.locator('#topbar-wallet')).toContainText('11');
  await expect(page.locator('#continue-recharge-payment')).toBeHidden();
 });

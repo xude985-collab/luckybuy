@@ -11,11 +11,40 @@ let methods={vm:false,stripe:false,paypal:false};
 let rechargeUnlocked=false;
 let rechargeAccessFailed=false;
 let confirmationTimer=null,confirmingPayment=false,awaitingVMConfirmation=false;
+let pendingVMRecharge=null,resultRechargeAmount=0;
 
 function vmAttemptKey(){return 'lb-vm-topup-'+Store.currentUser().id;}
 function readVMAttempt(){try{return JSON.parse(sessionStorage.getItem(vmAttemptKey())||'null');}catch{return null;}}
 function clearVMAttempt(id){const old=readVMAttempt();if(!id||old?.rechargeId===id)sessionStorage.removeItem(vmAttemptKey());}
 function vmRequestKey(amount){let old=readVMAttempt();if(old?.amount!==amount||!/^[-a-f0-9]{36}$/i.test(old?.key||'')){old={amount,key:crypto.randomUUID()};sessionStorage.setItem(vmAttemptKey(),JSON.stringify(old));}return old.key;}
+
+function startNewRecharge(){
+  if(paying||!Store.currentUser())return;
+  // Only an explicit new-payment action retires the previous browser request.
+  // The original server order and its callback remain intact.
+  clearVMAttempt();pendingVMRecharge=null;
+  const amount=resultRechargeAmount||selectedAmount;
+  location.href='recharge.html'+(Number.isSafeInteger(amount)&&amount>=1&&amount<=5000?'?amount='+amount:'');
+}
+
+function renderPendingVMRecharge(){
+  const box=document.getElementById('pending-vm-recharge');
+  if(!box)return;
+  const button=document.querySelector('.recharge-btn');
+  if(button&&!paying)button.textContent=`立即支付 ${selectedAmount>0?'$'+selectedAmount:''}`;
+  const old=pendingVMRecharge;
+  box.hidden=!(selectedMethod==='vm'&&old&&Number(old.amount)===selectedAmount);
+  if(box.hidden)return;
+  if(button&&!paying)button.textContent=`${old.checkout_url?'继续上次支付':'查询上次充值'} $${selectedAmount}`;
+  box.innerHTML=`<p>上次 $${Number(old.amount)} 充值尚未完成${old.id?`，订单号：${escapeHtml(old.id)}`:''}。${old.checkout_url?'可继续原订单支付。':'尚未取得支付链接。'}</p><p>如需另外充值，请点击“发起新充值”；原订单仍保留在充值记录中。</p><button type="button" class="btn ghost" id="start-new-vm-recharge">发起新充值</button>`;
+  document.getElementById('start-new-vm-recharge').onclick=startNewRecharge;
+}
+
+function setRechargeResultState(state){
+  const icon=document.getElementById('payment-result-icon');
+  if(icon)icon.textContent=state==='paid'?'✅':state==='failed'?'❌':'⏳';
+  document.querySelector('.recharge-result')?.classList.toggle('success',state==='paid');
+}
 
 async function refreshRechargeAccess(){
   const result=await Store.request('GET','/wallet/recharge-access');
@@ -30,12 +59,13 @@ function renderResult() {
   const app = document.getElementById('recharge-app');
   if (result === 'success' || result === 'pending') {
     app.innerHTML = `
-      <div class="recharge-result success">
-        <div class="result-icon">✅</div>
+      <div class="recharge-result">
+        <div class="result-icon" id="payment-result-icon" aria-live="polite">⏳</div>
         <h2 id="payment-status-title">正在确认到账状态</h2>
         <p id="payment-status-message">请稍候，以服务器确认结果为准。</p>
+        <p id="payment-order-info"></p>
         <a href="index.html" class="btn">去夺宝</a>
-        <a href="recharge.html" class="btn ghost" style="margin-left:12px">继续充值</a>
+        <button type="button" id="start-new-recharge" class="btn ghost" style="margin-left:12px" onclick="startNewRecharge()">发起新充值</button>
         <a id="continue-recharge-payment" class="btn" style="margin-left:12px;display:none" hidden>继续原订单支付</a>
       </div>`;
     if(param('kind')==='membership') {
@@ -70,6 +100,9 @@ async function confirmRecharge() {
   for (let attempt = 0; attempt < 5; attempt++) {
     const r = attempt===0 ? await Store.refreshRecharge(id) : await Store.getRechargeStatus(id);
     if (!r.ok||!r.recharge) { title.textContent = '查询失败'; message.textContent = r.msg || '请刷新重试';confirmingPayment=false;return; }
+    resultRechargeAmount=Number(r.recharge.amount)||0;
+    document.getElementById('payment-order-info').textContent=`订单号：${r.recharge.id||id} · 金额：$${resultRechargeAmount}`;
+    setRechargeResultState(r.recharge.status);
     awaitingVMConfirmation=r.recharge.method==='vm'&&r.recharge.status==='pending';
     creationPending=awaitingVMConfirmation&&!r.recharge.checkout_url;
     if(creationPending){
@@ -119,6 +152,7 @@ function render() {
     <div class="recharge-balance">
       金币：<b>${u.paidCoins||0}</b> · 免费金币：<b>${u.freeCoins||0}</b>
     </div>
+    <section id="pending-vm-recharge" class="recharge-section" role="status" hidden></section>
 
     ${u.isAdmin ? `<div class="recharge-section" id="test-credit">
       <h3>测试充值（无需付款）</h3>
@@ -170,6 +204,7 @@ function render() {
     <button class="btn block recharge-btn" onclick="doPay()" ${selectedAmount < 1 || !methods[selectedMethod] || paying ? 'disabled' : ''}>
       立即支付 ${selectedAmount > 0 ? '$' + selectedAmount : ''}
     </button><p><a href="recharge.html?view=subscription#membership-app">管理自动续费</a> · <a href="terms.html">用户协议</a></p><section style="margin-top:24px"><h3>充值记录</h3><div id="recharge-history">读取中…</div></section>`;
+  renderPendingVMRecharge();
   loadRechargeHistory();
   if(u.isAdmin)loadTestCreditUsers();
 }
@@ -211,6 +246,7 @@ function updateSummary() {
     btn.disabled = paying || !methods[selectedMethod] || selectedAmount < 1 || selectedAmount > 5000;
     btn.textContent = `立即支付 ${selectedAmount > 0 ? '$' + selectedAmount : ''}`;
   }
+  renderPendingVMRecharge();
 }
 
 async function doPay() {
@@ -244,8 +280,9 @@ onReady(async () => {
   methods=Store.paymentMethods();
   selectedMethod=methods.vm?'vm':methods.stripe?'stripe':methods.paypal?'paypal':'';
   if (packages.length && !selectedAmount) {
-    selectedAmount = packages[0].amount;
-    selectedBonus = packages[0].bonus || 0;
+    const requested=Number(param('amount'));
+    selectedAmount=Number.isSafeInteger(requested)&&requested>=1&&requested<=5000?requested:packages[0].amount;
+    selectedBonus=packages.find(p=>p.amount===selectedAmount)?.bonus||0;
   }
   render();
 });
@@ -266,6 +303,9 @@ async function loadRechargeHistory(){
  const box=document.getElementById('recharge-history');if(!box)return;
  const r=await Store.getRechargeHistory();if(!r.ok){box.textContent=r.msg||'读取失败';return;}
  const attempt=readVMAttempt();if(attempt?.rechargeId&&r.recharges?.some(rc=>rc.id===attempt.rechargeId&&['paid','failed'].includes(rc.status)))clearVMAttempt(attempt.rechargeId);
+ const current=readVMAttempt();
+ pendingVMRecharge=current?.rechargeId?(r.recharges||[]).find(rc=>rc.id===current.rechargeId&&rc.method==='vm'&&rc.status==='pending')||null:current?{amount:current.amount,status:'pending',checkout_url:null}:null;
+ renderPendingVMRecharge();
  const names={pending:'等待确认',paid:'已到账',failed:'未完成'};
  box.innerHTML=(r.recharges||[]).map(rc=>`<p>${escapeHtml(new Date(Number(rc.created_at)).toLocaleString())} · ${rc.method==='admin-test'?'测试充值（未付款） · ':''}$${rc.amount} · ${names[rc.status]||escapeHtml(rc.status)} ${rc.status==='pending'?`${rc.method==='vm'&&rc.checkout_url?`<a href="${escapeHtml(rc.checkout_url)}">继续支付</a> · `:''}<a href="recharge.html?result=pending&id=${encodeURIComponent(rc.id)}">查询到账</a>`:''}</p>`).join('')||'暂无充值记录';
 }
