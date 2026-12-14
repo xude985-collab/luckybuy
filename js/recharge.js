@@ -307,11 +307,11 @@ async function loadRechargeHistory(){
  pendingVMRecharge=current?.rechargeId?(r.recharges||[]).find(rc=>rc.id===current.rechargeId&&rc.method==='vm'&&rc.status==='pending')||null:current?{amount:current.amount,status:'pending',checkout_url:null}:null;
  renderPendingVMRecharge();
  const names={pending:'等待确认',paid:'已到账',failed:'未完成'};
- box.innerHTML=(r.recharges||[]).map(rc=>`<p>${escapeHtml(new Date(Number(rc.created_at)).toLocaleString())} · ${rc.method==='admin-test'?'测试充值（未付款） · ':''}$${rc.amount} · ${names[rc.status]||escapeHtml(rc.status)} ${rc.status==='pending'?`${rc.method==='vm'&&rc.checkout_url?`<a href="${escapeHtml(rc.checkout_url)}">继续支付</a> · `:''}<a href="recharge.html?result=pending&id=${encodeURIComponent(rc.id)}">查询到账</a>`:''}</p>`).join('')||'暂无充值记录';
+ box.innerHTML=(r.recharges||[]).map(rc=>`<p>${escapeHtml(new Date(Number(rc.created_at)).toLocaleString())} · ${rc.method==='admin-test'?'测试充值（未付款） · ':''}$${rc.amount} · ${names[rc.status]||escapeHtml(rc.status)} ${rc.status==='pending'?`${rc.method==='vm'&&rc.checkout_url?`<a href="${escapeHtml(rc.checkout_url)}">继续支付</a> · `:''}<a href="recharge.html?result=pending&id=${encodeURIComponent(rc.id)}">查询到账</a>`:''}${rc.method==='vm'?`<small style="display:block;overflow-wrap:anywhere">订单号：${escapeHtml(rc.id)}</small>`:''}</p>`).join('')||'暂无充值记录';
 }
 
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(confirmationTimer);else if(param('kind')!=='membership'&&param('id')&&document.getElementById('payment-status-title'))confirmRecharge();});
-window.addEventListener('pageshow',event=>{if(event.persisted){paying=false;updateSummary();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(confirmationTimer);else if(param('kind')!=='membership'&&param('id')&&document.getElementById('payment-status-title'))confirmRecharge();else if(document.getElementById('recharge-history'))loadRechargeHistory();});
+window.addEventListener('pageshow',event=>{if(event.persisted){paying=false;updateSummary();if(document.getElementById('recharge-history'))loadRechargeHistory();}});
 
 let testCrediting=false;
 async function testCredit(amount){

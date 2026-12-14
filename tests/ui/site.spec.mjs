@@ -323,6 +323,17 @@ for(const width of [390,1440]){
  });
 }
 
+test('从收银台后退恢复页面时刷新充值记录并显示新订单号',async({page})=>{
+ await mockAPI(page);let created=false;
+ await page.route('**/api/wallet/recharges',r=>r.fulfill({json:{ok:true,recharges:created?[{id:'rc_created_after_checkout',method:'vm',status:'pending',amount:20,created_at:Date.now(),checkout_url:'https://www.icashhk.com/cashier'}]:[]}}));
+ await page.goto('/recharge.html');
+ await expect(page.locator('#recharge-history')).toContainText('暂无充值记录');
+ created=true;
+ await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ await expect(page.locator('#recharge-history')).toContainText('rc_created_after_checkout');
+ await expect(page.locator('#recharge-history a').filter({hasText:'继续支付'})).toBeVisible();
+});
+
 test('普通VM充值明确拒绝后可重新下单，未知结果保留原请求查询',async({page})=>{
  await mockAPI(page);await page.route('**/api/wallet/packages',r=>r.fulfill({json:{ok:true,methods:{vm:true},packages:[{amount:20,bonus:1}]}}));
  const payloads=[];
