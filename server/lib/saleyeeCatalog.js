@@ -41,20 +41,23 @@ export async function importSaleyeeBatch(rows,actor){
  const normalized=rows.map(normalizeSaleyee);if(new Set(normalized.map(p=>p.sku)).size!==rows.length)throw bad('批次包含重复SKU');
  return withTransaction(async c=>{
   await c.query("SELECT pg_advisory_xact_lock(73519123)");
-  const result={created:0,updated:0,protected:0,unavailable:0,ids:[]};
-  for(const p of normalized){
-   await c.query('INSERT INTO categories(key,name,prefix,icon,sort) VALUES($1,$2,$3,$4,$5) ON CONFLICT(key) DO NOTHING',[p.category,p.categoryName,'SY'+hash(p.categoryName).slice(0,8).toUpperCase(),'📦',100]);
-   const current=(await c.query('SELECT id,status,catalog_archived,source_url FROM products WHERE sku=$1 FOR UPDATE',[p.sku])).rows[0];
-   if(current&&(!/https:\/\/(?:www\.)?saleyee\.com\/item\//.test(current.source_url||'')||current.catalog_archived))throw bad('SKU与已有商品或历史归档冲突，请先核对：'+p.sku,409);
-   const id=current?.id||genId('p_');
-   const protectedRound=!!current&&((await c.query('SELECT 1 FROM orders WHERE product_id=$1 UNION ALL SELECT 1 FROM draws WHERE product_id=$1 UNION ALL SELECT 1 FROM purchase_receipts WHERE product_id=$1 LIMIT 1',[id])).rows.length>0||!['active','unavailable'].includes(current.status));
-   if(!current){
-    await c.query(`INSERT INTO products(id,sku,name,category,emoji,price_per_share,total_shares,free_quota,free_used,"desc",gallery,specs,source_url,status,created_at,pricing,supplier_data) VALUES($1,$2,$3,$4,'📦',1,$5,$6,0,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb)`,[id,p.sku,p.name,p.category,p.totalShares,p.freeQuota,p.desc,JSON.stringify(p.gallery),JSON.stringify(p.specs),p.sourceUrl,p.status,Date.now(),JSON.stringify(p.pricing),JSON.stringify(p.supplier)]);result.created++;
-   }else{
-    await c.query(`UPDATE products SET name=$2,category=$3,"desc"=$4,gallery=$5,specs=$6,source_url=$7,supplier_data=$8::jsonb${protectedRound?'':',total_shares=$9,free_quota=$10,pricing=$11::jsonb,status=$12'} WHERE id=$1`,[id,p.name,p.category,p.desc,JSON.stringify(p.gallery),JSON.stringify(p.specs),p.sourceUrl,JSON.stringify(p.supplier),...protectedRound?[]:[p.totalShares,p.freeQuota,JSON.stringify(p.pricing),p.status]]);result.updated++;if(protectedRound)result.protected++;
-   }
-   if(p.status==='unavailable')result.unavailable++;result.ids.push(id);
-  }
+  const existing=(await c.query('SELECT id,sku,status,catalog_archived,source_url FROM products WHERE sku=ANY($1) ORDER BY sku FOR UPDATE',[normalized.map(p=>p.sku)])).rows;
+  for(const p of existing)if(!/https:\/\/(?:www\.)?saleyee\.com\/item\//.test(p.source_url||'')||p.catalog_archived)throw bad('SKU与已有商品或历史归档冲突，请先核对：'+p.sku,409);
+  const bySku=new Map(existing.map(p=>[p.sku,p])),ids=existing.map(p=>p.id);
+  const refs=ids.length?(await c.query('SELECT product_id FROM orders WHERE product_id=ANY($1) UNION SELECT product_id FROM draws WHERE product_id=ANY($1) UNION SELECT product_id FROM purchase_receipts WHERE product_id=ANY($1)',[ids])).rows:[];
+  const protectedIds=[...new Set([...refs.map(r=>r.product_id),...existing.filter(p=>!['active','unavailable'].includes(p.status)).map(p=>p.id)])];
+  const cats=[...new Map(normalized.map(p=>[p.category,{key:p.category,name:p.categoryName,prefix:'SY'+hash(p.categoryName).slice(0,8).toUpperCase()}])).values()];
+  await c.query(`INSERT INTO categories(key,name,prefix,icon,sort) SELECT key,name,prefix,'📦',100 FROM jsonb_to_recordset($1::jsonb) AS x(key text,name text,prefix text) ON CONFLICT(key) DO NOTHING`,[JSON.stringify(cats)]);
+  const records=normalized.map(p=>({id:bySku.get(p.sku)?.id||genId('p_'),sku:p.sku,name:p.name,category:p.category,total_shares:p.totalShares,free_quota:p.freeQuota,description:p.desc,gallery:JSON.stringify(p.gallery),specs:JSON.stringify(p.specs),source_url:p.sourceUrl,status:p.status,created_at:Date.now(),pricing:p.pricing,supplier_data:p.supplier}));
+  await c.query(`INSERT INTO products AS p(id,sku,name,category,emoji,price_per_share,total_shares,free_quota,free_used,"desc",gallery,specs,source_url,status,created_at,pricing,supplier_data)
+   SELECT id,sku,name,category,'📦',1,total_shares,free_quota,0,description,gallery,specs,source_url,status,created_at,pricing,supplier_data
+   FROM jsonb_to_recordset($1::jsonb) AS x(id text,sku text,name text,category text,total_shares integer,free_quota integer,description text,gallery text,specs text,source_url text,status text,created_at bigint,pricing jsonb,supplier_data jsonb)
+   ON CONFLICT(sku) DO UPDATE SET name=EXCLUDED.name,category=EXCLUDED.category,"desc"=EXCLUDED."desc",gallery=EXCLUDED.gallery,specs=EXCLUDED.specs,source_url=EXCLUDED.source_url,supplier_data=EXCLUDED.supplier_data,
+   total_shares=CASE WHEN p.id=ANY($2::text[]) THEN p.total_shares ELSE EXCLUDED.total_shares END,
+   free_quota=CASE WHEN p.id=ANY($2::text[]) THEN p.free_quota ELSE EXCLUDED.free_quota END,
+   pricing=CASE WHEN p.id=ANY($2::text[]) THEN p.pricing ELSE EXCLUDED.pricing END,
+   status=CASE WHEN p.id=ANY($2::text[]) THEN p.status ELSE EXCLUDED.status END`,[JSON.stringify(records),protectedIds]);
+  const result={created:records.length-existing.length,updated:existing.length,protected:protectedIds.length,unavailable:normalized.filter(p=>p.status==='unavailable').length,ids:records.map(p=>p.id)};
   await audit(c,actor,'import-saleyee-catalog',null,{skus:normalized.map(p=>p.sku),...result});
   return result;
  });
