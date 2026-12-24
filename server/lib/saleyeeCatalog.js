@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {genId,withTransaction} from './helpers.js';
 import {audit,bad} from './operations.js';
+import {descriptionImages} from './saleyeeImages.js';
 
 const text=(v)=>String(v??'').trim();
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -20,7 +21,7 @@ export function normalizeSaleyee(row){
  if(!row.name||!row.nameEn||text(row.name).length>2000||text(row.nameEn).length>2000)throw bad('商品中英文名称不完整');
  if(!Array.isArray(row.categories)||!row.categories.length||row.categories.some(c=>!text(c.name)))throw bad('赛盈商品目录缺失');
  if(!Array.isArray(row.gallery)||!row.gallery.length||row.gallery.length>500)throw bad('赛盈商品图片缺失或过多');
- const gallery=[...new Set(row.gallery.map(p=>https(p.url)).filter(Boolean))].map(url=>({type:'image',url}));if(!gallery.length)throw bad('商品图片URL无效');
+ const gallery=[...new Set([...row.gallery.map(p=>https(p.url)).filter(Boolean),...descriptionImages(row.descriptionHtml,sourceUrl)])].map(url=>({type:'image',url}));if(!gallery.length)throw bad('商品图片URL无效');
  const stock=Number(row.stock);if(!Number.isSafeInteger(stock)||stock<0)throw bad('商品库存无效');
  if(!row.fetchedAt||!Number.isFinite(Date.parse(row.fetchedAt)))throw bad('商品报价采集时间缺失');
  const data=row.sourceData||{};if(String(data.Sku)!==sku||Number(data.Id)!==Number(row.productId))throw bad('供应商原始商品标识不匹配');

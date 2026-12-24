@@ -340,6 +340,7 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  const {normalizeSaleyee}=await import('../server/lib/saleyeeCatalog.js');
  for(const row of [supplierProduct('67778771',150),{...supplierProduct(),currency:'CNY'},{...supplierProduct(),sourceUrl:'https://example.com/item/67778771.html?warehouseId=123'},{...supplierProduct(),referencePrice:200}])assert.throws(()=>normalizeSaleyee(row));
  const p=normalizeSaleyee(supplierProduct());assert.equal(p.totalShares,326);assert.equal(p.freeQuota,16);assert.equal(p.gallery.length,33);assert.ok(p.desc.length>2000);
+ const rich=normalizeSaleyee({...supplierProduct(),descriptionHtml:'<img src="https://example.com/detail.jpg?a=1&amp;b=2"><img src=https://example.com/other.png><img src=javascript:alert(1)>'});assert.equal(rich.gallery.length,35);assert.equal(rich.gallery[33].url,'https://example.com/detail.jpg?a=1&b=2');
  const rows=Array.from({length:65},(_,i)=>supplierProduct(String(90000000+i),200+i));rows[0].stock=0;
  const created=await api('/admin/import-saleyee-catalog',{products:rows},adminCookie);assert.equal(created.data.ok,true,JSON.stringify(created.data));assert.equal(created.data.created,65);assert.equal(created.data.unavailable,1);
  const id=created.data.ids[1],category=normalizeSaleyee(rows[0]).category;

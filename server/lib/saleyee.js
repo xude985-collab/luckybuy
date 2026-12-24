@@ -1,4 +1,5 @@
 import {productUrl,fetchProduct} from './productUrl.js';
+import {descriptionImages} from './saleyeeImages.js';
 /*
  * 赛盈分销平台商品页解析。
  *
@@ -46,6 +47,7 @@ export async function fetchSaleyee(url) {
 
     // 获取商品描述（公开API，不需要登录）
     let description = '';
+    let descriptionHtml='';
     if (data.Id) {
       try {
         const descResp = await fetch(
@@ -54,12 +56,16 @@ export async function fetchSaleyee(url) {
         );
         if (descResp.ok) {
           const descHtml = await descResp.text();
+          descriptionHtml=descHtml;
           description = stripTags(descHtml);
         }
       } catch (e) { /* 描述获取失败不影响整体 */ }
     }
 
-    return buildDraft(data, url, sku, description);
+    const draft=buildDraft(data, url, sku, description);
+    const urls=new Set(draft.gallery.map(p=>p.url));
+    for(const image of descriptionImages(descriptionHtml,url))if(!urls.has(image)){draft.gallery.push({type:'image',url:image});urls.add(image);}
+    return draft;
   } finally {
     clearTimeout(timer);
   }
