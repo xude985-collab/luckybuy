@@ -158,7 +158,9 @@ function render() {
       <div class="period">${escapeHtml(p.period)} ·
         ${done ? '<span class="badge done">已揭晓</span>'
                : drawing ? '<span class="badge drawing">揭晓中</span>'
-               : '<span class="badge">进行中</span>'}
+               : p.status === 'active' ? '<span class="badge">进行中</span>'
+               : p.status === 'archived' ? '<span class="badge done">已归档</span>'
+               : '<span class="badge done">暂不可售</span>'}
         · 单价 <b>$${p.price}</b> / 份</div>
       <div class="stat-row">
         <div class="stat"><b>${p.pricingPending?'待定':p.totalShares}</b><span>总需份数</span></div>
