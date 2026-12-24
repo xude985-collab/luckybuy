@@ -42,7 +42,7 @@ export function formatProduct(p) {
 // 类别列表
 router.get('/categories', async (req, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT key,name,prefix,icon,sort FROM categories ORDER BY sort`);
+    const { rows } = await pool.query(`SELECT c.key,c.name,c.prefix,c.icon,c.sort,COUNT(p.id)::integer AS product_count FROM categories c LEFT JOIN products p ON p.category=c.key AND NOT p.catalog_archived AND p.status IN ('active','drawing') GROUP BY c.key,c.name,c.prefix,c.icon,c.sort ORDER BY c.sort,c.name,c.key`);
     res.json({ ok: true, categories: rows });
   } catch (e) { next(e); }
 });
@@ -104,7 +104,7 @@ router.get('/recent-buys', async (req, res, next) => {
       FROM orders o
       JOIN products p ON p.id=o.product_id
       JOIN users u ON u.id=o.user_id
-      WHERE o.created_at > $1
+      WHERE NOT p.catalog_archived AND o.created_at > $1
       ORDER BY o.created_at DESC LIMIT 30`, [cutoff]);
     res.json({ ok: true, buys: rows });
   } catch (e) { next(e); }

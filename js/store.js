@@ -228,7 +228,7 @@ const Store = (() => {
     const r = await get('/shop/categories');
     if (!r.ok || !Array.isArray(r.categories)) return;
     cache.categories = (r.categories || []).map(c => ({
-      key: c.key, name: c.name, prefix: c.prefix, icon: c.icon || '🏷️', sort: c.sort ?? 0,
+      key: c.key, name: c.name, prefix: c.prefix, icon: c.icon || '🏷️', sort: c.sort ?? 0,productCount:c.product_count,
     }));
   }
   async function refreshOrders() {

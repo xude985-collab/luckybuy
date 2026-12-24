@@ -4,6 +4,8 @@ import {audit,bad} from './operations.js';
 
 const text=(v)=>String(v??'').trim();
 const hash=v=>createHash('sha256').update(v).digest('hex');
+const roots=['家居和家具','庭院和园艺','音乐艺术','户外、娱乐和运动','电器类','工商业设备','健康和美容','办公、教育与安全','宠物用品','玩具/婴童用品','汽摩配件','服饰箱包','消费电子/器材'];
+const icons=['🛋️','🌿','🎸','🏕️','🔌','🛠️','💆','📚','🐾','🧸','🚗','👗','📱'];
 function https(v){try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 
 // Only an authenticated USD US-warehouse quote may enter this batch importer.
@@ -30,7 +32,8 @@ export function normalizeSaleyee(row){
  const specs=[{k:'SKU',v:sku},{k:'SPU',v:text(row.spu)},{k:'商品目录',v:row.categories.map(c=>text(c.name)).join(' > ')},{k:'仓库',v:'美国仓'},{k:'供应商库存',v:String(stock)}];
  if(data.BrandName||data.BrandNameEn)specs.push({k:'品牌',v:text(data.BrandName||data.BrandNameEn)});
  for(const [key,label] of [['GoodsLength','商品长(cm)'],['GoodsWidth','商品宽(cm)'],['GoodsHeight','商品高(cm)'],['GoodsWeight','商品重量(g)']])if(Number(data[key])>0)specs.push({k:label,v:String(data[key])});
- for(const [i,p] of (row.packages||[]).entries())for(const [k,v] of Object.entries(p))if(v!==null&&v!==''&&typeof v!=='object')specs.push({k:`包装${i+1} ${k}`,v:String(v)});
+ const packageLabels={SpecLength:'长(cm)',SpecWidth:'宽(cm)',SpecHeight:'高(cm)',SpecWeight:'重量(g)'};
+ for(const [i,p] of (row.packages||[]).entries())for(const [k,v] of Object.entries(p))if(k!=='PackageNo'&&v!==null&&v!==''&&typeof v!=='object')specs.push({k:`包装${i+1} ${packageLabels[k]||k}`,v:String(v)});
  const available=stock>0&&!(Number(data.MinQty)>1);
  const pricing={referencePrice:price,currency:'USD',multiplier:1.5,freeRatio:5,priceConfirmed:true,confirmedAt:Date.parse(row.fetchedAt),source:'saleyee-account-quote'};
  return {sku,category,categoryName:root,name:text(row.name),desc:[text(row.nameEn),text(row.description)].filter(Boolean).join('\n\n'),sourceUrl,gallery,specs,totalShares,freeQuota,pricing,status:available?'active':'unavailable',supplier:{...row,sku,gallery,importedAt:new Date().toISOString()}};
@@ -46,8 +49,8 @@ export async function importSaleyeeBatch(rows,actor){
   const bySku=new Map(existing.map(p=>[p.sku,p])),ids=existing.map(p=>p.id);
   const refs=ids.length?(await c.query('SELECT product_id FROM orders WHERE product_id=ANY($1) UNION SELECT product_id FROM draws WHERE product_id=ANY($1) UNION SELECT product_id FROM purchase_receipts WHERE product_id=ANY($1)',[ids])).rows:[];
   const protectedIds=[...new Set([...refs.map(r=>r.product_id),...existing.filter(p=>!['active','unavailable'].includes(p.status)).map(p=>p.id)])];
-  const cats=[...new Map(normalized.map(p=>[p.category,{key:p.category,name:p.categoryName,prefix:'SY'+hash(p.categoryName).slice(0,8).toUpperCase()}])).values()];
-  await c.query(`INSERT INTO categories(key,name,prefix,icon,sort) SELECT key,name,prefix,'📦',100 FROM jsonb_to_recordset($1::jsonb) AS x(key text,name text,prefix text) ON CONFLICT(key) DO NOTHING`,[JSON.stringify(cats)]);
+  const cats=[...new Map(normalized.map(p=>{const n=roots.indexOf(p.categoryName);return [p.category,{key:p.category,name:p.categoryName,prefix:'SY'+hash(p.categoryName).slice(0,8).toUpperCase(),icon:icons[n]||'📦',sort:n<0?900:100+n}]})).values()];
+  await c.query(`INSERT INTO categories(key,name,prefix,icon,sort) SELECT key,name,prefix,icon,sort FROM jsonb_to_recordset($1::jsonb) AS x(key text,name text,prefix text,icon text,sort integer) ON CONFLICT(key) DO UPDATE SET name=EXCLUDED.name,icon=EXCLUDED.icon,sort=EXCLUDED.sort`,[JSON.stringify(cats)]);
   const records=normalized.map(p=>({id:bySku.get(p.sku)?.id||genId('p_'),sku:p.sku,name:p.name,category:p.category,total_shares:p.totalShares,free_quota:p.freeQuota,description:p.desc,gallery:JSON.stringify(p.gallery),specs:JSON.stringify(p.specs),source_url:p.sourceUrl,status:p.status,created_at:Date.now(),pricing:p.pricing,supplier_data:p.supplier}));
   await c.query(`INSERT INTO products AS p(id,sku,name,category,emoji,price_per_share,total_shares,free_quota,free_used,"desc",gallery,specs,source_url,status,created_at,pricing,supplier_data)
    SELECT id,sku,name,category,'📦',1,total_shares,free_quota,0,description,gallery,specs,source_url,status,created_at,pricing,supplier_data

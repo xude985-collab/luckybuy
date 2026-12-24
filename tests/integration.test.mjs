@@ -348,6 +348,7 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  assert.equal(first.total,65);assert.equal(first.products.length,30);assert.equal(last.products.length,5);assert.ok(!first.products.some(p=>last.products.some(q=>q.id===p.id)));assert.ok(!('supplier_data' in first.products[0]));
  const found=(await api('/admin/products?search=90000001',undefined,adminCookie)).data;assert.equal(found.total,1);assert.equal(found.products[0].id,id);
  const catalog=(await api('/shop/catalog?category='+category+'&limit=50')).data;assert.equal(catalog.total,64);assert.ok(!catalog.products.some(p=>p.id===created.data.ids[0]));
+ const categoryRow=(await api('/shop/categories')).data.categories.find(c=>c.key===category);assert.equal(categoryRow.product_count,64);
  assert.equal((await api('/wallet/buy',{productId:created.data.ids[0],shares:1,requestKey:'unavailable-supplier-product'},adminCookie)).status,400);
  const detail=(await api('/shop/products/'+id)).data.product;assert.equal(detail.sku,'90000001');assert.equal(detail.gallery.length,33);assert.ok(detail.desc.length>2000);assert.equal(detail.totalShares,302);
  await pool.query("INSERT INTO orders(id,user_id,product_id,shares,numbers,paid_coins,free_coins,created_at) VALUES ('o_supplier_protected','u_test',$1,1,'[1]',1,0,1)",[id]);
