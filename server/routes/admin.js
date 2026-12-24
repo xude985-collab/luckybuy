@@ -7,7 +7,8 @@ import { attachUser, requireAdmin, getConfig, genId, withTransaction, walletTx }
 import { fetchAmazon } from '../lib/amazon.js';
 import { fetchSaleyee } from '../lib/saleyee.js';
 import { fetchDoba } from '../lib/doba.js';
-import {formatProduct,productColumns,availabilityOrder} from './shop.js';
+import {formatProduct,productColumns,productPriorityOrder} from './shop.js';
+import {visibleDrawHistory} from '../lib/orderHistory.js';
 import {importSaleyeeBatch} from '../lib/saleyeeCatalog.js';
 
 import {productUrl} from '../lib/productUrl.js';
@@ -56,8 +57,8 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
   try {
     const users = (await pool.query(`SELECT COUNT(*) c FROM users WHERE deleted_at IS NULL`)).rows[0].c;
     const products = (await pool.query(`SELECT COUNT(*) c FROM products WHERE NOT catalog_archived`)).rows[0].c;
-    const orders = (await pool.query(`SELECT COUNT(*) c FROM orders`)).rows[0].c;
-    const revenue = (await pool.query(`SELECT COALESCE(SUM(paid_coins),0) s FROM orders`)).rows[0].s;
+    const orders = (await pool.query(`SELECT COUNT(*) c FROM orders WHERE deleted_at IS NULL`)).rows[0].c;
+    const revenue = (await pool.query(`SELECT COALESCE(SUM(paid_coins),0) s FROM orders WHERE deleted_at IS NULL`)).rows[0].s;
     const config = await getConfig();
     res.json({ ok: true, stats: { users: Number(users), products: Number(products), orders: Number(orders), revenue: Number(revenue) }, config });
   } catch (e) { next(e); }
@@ -71,6 +72,7 @@ router.get('/recent-orders', requireAdmin, async (req, res, next) => {
        FROM orders o
        LEFT JOIN users u ON u.id = o.user_id
        LEFT JOIN products p ON p.id = o.product_id
+       WHERE o.deleted_at IS NULL
        ORDER BY o.created_at DESC LIMIT 20`);
     res.json({ ok: true, orders: rows });
   } catch (e) { next(e); }
@@ -132,7 +134,7 @@ router.get('/products', requireAdmin, async (req, res, next) => {
       `SELECT ${productColumns}, COALESCE(s.total,0) AS sold FROM products p
        LEFT JOIN (SELECT product_id, SUM(shares) AS total FROM orders GROUP BY product_id) s
          ON s.product_id=p.id
-       ${where} ORDER BY ${availabilityOrder},p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[search,category,limit,(page-1)*limit]);
+       ${where} ORDER BY ${productPriorityOrder},p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[search,category,limit,(page-1)*limit]);
     res.json({ ok: true, products: rows.map(formatProduct),total,page,pages:Math.max(1,Math.ceil(total/limit)) });
   } catch (e) { next(e); }
 });
@@ -439,7 +441,7 @@ router.get('/wins', requireAdmin, async (req, res, next) => {
        FROM draws d
        LEFT JOIN products p ON p.id = d.product_id
        LEFT JOIN users u ON u.id = d.winner_user_id
-       WHERE d.winner_user_id IS NOT NULL
+       WHERE d.winner_user_id IS NOT NULL AND ${visibleDrawHistory}
        ORDER BY d.drawn_at DESC`);
     res.json({ ok: true, wins: rows });
   } catch (e) { next(e); }

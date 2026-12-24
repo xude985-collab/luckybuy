@@ -78,6 +78,25 @@ test('integrated money/account/fulfillment workflows on isolated PostgreSQL',asy
   assert.equal(Number((await pool.query('SELECT COUNT(*) AS n FROM orders')).rows[0].n),1);
   await pool.query('UPDATE products SET catalog_archived=false WHERE id=$1',[product]);
  });
+ await t.test('cleared archived participation disappears without refunds or lost receipts',async()=>{
+  const balance=(await pool.query("SELECT paid_balance,free_balance FROM users WHERE id='u_test'")).rows[0];
+  await pool.query("UPDATE products SET catalog_archived=true,status='done' WHERE id=$1",[product]);
+  await pool.query("INSERT INTO draws(product_id,round,total_shares,locked_at,drawn_at,win_number,winner_user_id) VALUES($1,42,10,1,2,1,'u_test')",[product]);
+  assert.ok((await api('/wallet/orders',undefined,userCookie)).data.orders.some(o=>o.product_id===product));
+  assert.ok((await api('/shop/my-wins',undefined,userCookie)).data.wins.some(o=>o.product_id===product));
+  await pool.query('UPDATE orders SET deleted_at=1 WHERE product_id=$1',[product]);
+  assert.ok(!(await api('/wallet/orders',undefined,userCookie)).data.orders.some(o=>o.product_id===product));
+  assert.ok(!(await api('/shop/my-wins',undefined,userCookie)).data.wins.some(o=>o.product_id===product));
+  assert.ok(!(await api('/shop/notifications',undefined,userCookie)).data.products.some(o=>o.id===product));
+  assert.ok(!(await api('/admin/wins',undefined,adminCookie)).data.wins.some(o=>o.product_id===product));
+  assert.equal((await api('/wallet/address',{productId:product,name:'Old recipient',address:'Old address'},userCookie)).status,400);
+  assert.deepEqual((await pool.query("SELECT paid_balance,free_balance FROM users WHERE id='u_test'")).rows[0],balance);
+  assert.equal(Number((await pool.query('SELECT SUM(shares) AS n FROM orders WHERE product_id=$1',[product])).rows[0].n),2);
+  assert.equal((await api('/wallet/buy',{productId:product,shares:2,useFree:true,requestKey:'test-purchase-request-001'},userCookie)).data.ok,true);
+  await pool.query('UPDATE orders SET deleted_at=NULL WHERE product_id=$1',[product]);
+  await pool.query("UPDATE products SET catalog_archived=false,status='active' WHERE id=$1",[product]);
+  await pool.query('DELETE FROM draws WHERE product_id=$1',[product]);
+ });
  await t.test('reset refunds with ledger and preserves permanent receipt',async()=>{
   assert.equal((await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'隔离退款测试'},adminCookie)).data.ok,true);
   assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_test'")).rows[0].paid_balance),20);
@@ -343,6 +362,10 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  const rich=normalizeSaleyee({...supplierProduct(),descriptionHtml:'<img src="https://example.com/detail.jpg?a=1&amp;b=2"><img src=data:image/png;base64,a data-src=https://example.com/other.png><img src=javascript:alert(1)><script>let s="<img src=https://example.com/ignored.jpg>";</script>'});assert.equal(rich.gallery.length,35);assert.equal(rich.gallery[33].url,'https://example.com/detail.jpg?a=1&b=2');
  const rows=Array.from({length:65},(_,i)=>supplierProduct(String(90000000+i),200+i));rows[0].stock=0;
  const created=await api('/admin/import-saleyee-catalog',{products:rows},adminCookie);assert.equal(created.data.ok,true,JSON.stringify(created.data));assert.equal(created.data.created,65);assert.equal(created.data.unavailable,1);
+ const digitalRows=Array.from({length:3},(_,i)=>({...supplierProduct(String(91000000+i),300+i),categories:[{name:'消费电子/器材'},{name:'摄影摄像'},{name:'照相机/摄像机'}],stock:i===0?0:10}));
+ const digital=await api('/admin/import-saleyee-catalog',{products:digitalRows},adminCookie);assert.equal(digital.data.created,3);
+ for(const [path,cookie] of [['/shop/catalog?limit=2',''],['/shop/products?limit=2',''],['/admin/products?limit=2',adminCookie]]){const top=(await api(path,undefined,cookie)).data.products;assert.equal(top.length,2);assert.ok(top.every(p=>digital.data.ids.slice(1).includes(p.id)));}
+ assert.equal((await api('/shop/categories')).data.categories[0].name,'消费电子/器材');
  const id=created.data.ids[1],category=normalizeSaleyee(rows[0]).category;
  const first=(await api('/admin/products?category='+category+'&limit=30&page=1',undefined,adminCookie)).data;
  const last=(await api('/admin/products?category='+category+'&limit=30&page=3',undefined,adminCookie)).data;
@@ -364,4 +387,5 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  const stored=(await pool.query('SELECT supplier_data FROM products WHERE id=$1',[id])).rows[0];assert.equal(stored.supplier_data.referencePrice,400);
  const repeat=await api('/admin/import-saleyee-catalog',{products:rows.slice(2)},adminCookie);assert.equal(repeat.data.created,0);assert.equal(repeat.data.updated,63);
  await pool.query("DELETE FROM orders WHERE id='o_supplier_protected'");await pool.query('DELETE FROM products WHERE id=ANY($1)',[created.data.ids]);
+ await pool.query('DELETE FROM products WHERE id=ANY($1)',[digital.data.ids]);
 });

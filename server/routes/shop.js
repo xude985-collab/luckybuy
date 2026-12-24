@@ -3,10 +3,13 @@ import express from 'express';
 import pool from '../db.js';
 import { attachUser } from '../lib/helpers.js';
 import { roundTime } from '../lib/drand.js';
+import {visibleDrawHistory} from '../lib/orderHistory.js';
 
 const router = express.Router();
 export const productColumns='p.id,p.sku,p.name,p.category,p.emoji,p.price_per_share,p.total_shares,p.free_quota,p.free_used,p."desc",p.gallery,p.specs,p.source_url,p.status,p.created_at,p.pricing,p.catalog_archived';
 export const availabilityOrder="CASE WHEN p.status='unavailable' THEN 1 ELSE 0 END";
+const digitalCategoryNames="('消费电子/器材','数码产品','数码电子','手机数码','摄影摄像','电脑数码')";
+export const productPriorityOrder=`${availabilityOrder},CASE WHEN p.category IN (SELECT key FROM categories WHERE name IN ${digitalCategoryNames}) THEN 0 ELSE 1 END`;
 
 function safeJSON(s, d) { try { return s ? JSON.parse(s) : d; } catch { return d; } }
 
@@ -43,7 +46,7 @@ export function formatProduct(p) {
 // 类别列表
 router.get('/categories', async (req, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT c.key,c.name,c.prefix,c.icon,c.sort,COUNT(p.id)::integer AS product_count FROM categories c LEFT JOIN products p ON p.category=c.key AND NOT p.catalog_archived AND p.status IN ('active','drawing','unavailable') GROUP BY c.key,c.name,c.prefix,c.icon,c.sort ORDER BY c.sort,c.name,c.key`);
+    const { rows } = await pool.query(`SELECT c.key,c.name,c.prefix,c.icon,c.sort,COUNT(p.id)::integer AS product_count FROM categories c LEFT JOIN products p ON p.category=c.key AND NOT p.catalog_archived AND p.status IN ('active','drawing','unavailable') GROUP BY c.key,c.name,c.prefix,c.icon,c.sort ORDER BY CASE WHEN c.name IN ${digitalCategoryNames} THEN 0 ELSE 1 END,c.sort,c.name,c.key`);
     res.json({ ok: true, categories: rows });
   } catch (e) { next(e); }
 });
@@ -63,10 +66,10 @@ router.get('/products', async (req, res, next) => {
        LEFT JOIN draws d ON d.product_id=p.id
        LEFT JOIN users wu ON wu.id=d.winner_user_id`;
     if (cat) {
-      const r = await pool.query(base + ` WHERE NOT p.catalog_archived AND p.category=$1 ORDER BY ${availabilityOrder},p.created_at DESC,p.id LIMIT $2 OFFSET $3`, [cat,limit,(page-1)*limit]);
+      const r = await pool.query(base + ` WHERE NOT p.catalog_archived AND p.category=$1 ORDER BY ${productPriorityOrder},p.created_at DESC,p.id LIMIT $2 OFFSET $3`, [cat,limit,(page-1)*limit]);
       rows = r.rows;
     } else {
-      const r = await pool.query(base + ` WHERE NOT p.catalog_archived ORDER BY ${availabilityOrder},p.created_at DESC,p.id LIMIT $1 OFFSET $2`,[limit,(page-1)*limit]);
+      const r = await pool.query(base + ` WHERE NOT p.catalog_archived ORDER BY ${productPriorityOrder},p.created_at DESC,p.id LIMIT $1 OFFSET $2`,[limit,(page-1)*limit]);
       rows = r.rows;
     }
     res.json({ ok: true, products: rows.map(formatProduct) });
@@ -105,7 +108,7 @@ router.get('/recent-buys', async (req, res, next) => {
       FROM orders o
       JOIN products p ON p.id=o.product_id
       JOIN users u ON u.id=o.user_id
-      WHERE NOT p.catalog_archived AND o.created_at > $1
+      WHERE NOT p.catalog_archived AND o.deleted_at IS NULL AND o.created_at > $1
       ORDER BY o.created_at DESC LIMIT 30`, [cutoff]);
     res.json({ ok: true, buys: rows });
   } catch (e) { next(e); }
@@ -152,8 +155,8 @@ router.get('/notifications', attachUser, async (req, res, next) => {
     if (!req.user) return res.status(401).json({ok:false,msg:'请先登录'});
     const {rows}=await pool.query(`SELECT p.id,p.name,p.emoji,p.status,d.round,d.win_number,d.winner_user_id,d.win_address
       FROM products p JOIN draws d ON d.product_id=p.id
-      WHERE (p.status='drawing' AND EXISTS (SELECT 1 FROM orders o WHERE o.product_id=p.id AND o.user_id=$1))
-         OR (p.status='done' AND d.winner_user_id=$1 AND d.win_address IS NULL)
+      WHERE ${visibleDrawHistory} AND ((p.status='drawing' AND EXISTS (SELECT 1 FROM orders o WHERE o.product_id=p.id AND o.user_id=$1 AND o.deleted_at IS NULL))
+         OR (p.status='done' AND d.winner_user_id=$1 AND d.win_address IS NULL))
       ORDER BY d.locked_at DESC LIMIT 50`,[req.user.id]);
     res.json({ok:true,products:rows.map(p=>({id:p.id,name:p.name,img:p.emoji,status:p.status==='done'?'revealed':p.status,
       drawTime:p.round?roundTime(Number(p.round)):null,winNumber:p.win_number,winnerUserId:p.winner_user_id,hasAddress:!!p.win_address}))});
@@ -167,7 +170,7 @@ router.get('/my-wins', attachUser, async (req, res, next) => {
       SELECT d.product_id, d.win_number, d.drawn_at, p.name AS product_name, p.emoji
       FROM draws d
       JOIN products p ON p.id = d.product_id
-      WHERE d.winner_user_id = $1
+      WHERE d.winner_user_id = $1 AND ${visibleDrawHistory}
       ORDER BY d.drawn_at DESC`, [req.user.id]);
     res.json({ ok: true, wins: rows });
   } catch (e) { next(e); }
@@ -180,7 +183,7 @@ router.get('/catalog',async(req,res,next)=>{try{
  const status=req.query.status==='done'?'done':'active',search=String(req.query.search||'').trim().slice(0,100);
  const where="WHERE NOT p.catalog_archived AND ($1='all' OR p.category=$1) AND (($2='done' AND p.status='done') OR ($2='active' AND p.status IN ('active','drawing','unavailable'))) AND ($3='' OR p.sku ILIKE '%'||$3||'%' OR p.name ILIKE '%'||$3||'%')";
  const total=Number((await pool.query(`SELECT COUNT(*) AS n FROM products p ${where}`,[cat,status,search])).rows[0].n);
- const {rows}=await pool.query(`SELECT ${productColumns},COALESCE(s.total,0) AS sold,d.round AS draw_round,d.win_number,d.winner_user_id,d.randomness,d.signature,d.win_address,u.name AS winner_name FROM products p LEFT JOIN (SELECT product_id,SUM(shares) AS total FROM orders GROUP BY product_id) s ON s.product_id=p.id LEFT JOIN draws d ON d.product_id=p.id LEFT JOIN users u ON u.id=d.winner_user_id ${where} ORDER BY ${availabilityOrder},COALESCE(s.total,0)::numeric/GREATEST(p.total_shares,1) DESC,p.created_at DESC,p.id LIMIT $4 OFFSET $5`,[cat,status,search,limit,(page-1)*limit]);
+ const {rows}=await pool.query(`SELECT ${productColumns},COALESCE(s.total,0) AS sold,d.round AS draw_round,d.win_number,d.winner_user_id,d.randomness,d.signature,d.win_address,u.name AS winner_name FROM products p LEFT JOIN (SELECT product_id,SUM(shares) AS total FROM orders GROUP BY product_id) s ON s.product_id=p.id LEFT JOIN draws d ON d.product_id=p.id LEFT JOIN users u ON u.id=d.winner_user_id ${where} ORDER BY ${productPriorityOrder},COALESCE(s.total,0)::numeric/GREATEST(p.total_shares,1) DESC,p.created_at DESC,p.id LIMIT $4 OFFSET $5`,[cat,status,search,limit,(page-1)*limit]);
  const products=rows.map(p=>{const f=formatProduct(p);return {...f,gallery:f.gallery.slice(0,1),desc:'',specs:[]}});
  res.json({ok:true,products,total,page,pages:Math.max(1,Math.ceil(total/limit))});
 }catch(e){next(e)}});

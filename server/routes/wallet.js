@@ -14,6 +14,7 @@ import {reconcilePayment} from '../lib/reconcilePayments.js';
 import {bad} from '../lib/operations.js';
 import {rechargeAccess} from '../lib/rechargeAccess.js';
 import {createVMRecharge} from '../lib/vmRecharges.js';
+import {visibleDrawHistory} from '../lib/orderHistory.js';
 const router = express.Router();
 router.use(attachUser);
 
@@ -41,7 +42,7 @@ router.get('/orders', requireAuth, async (req, res, next) => {
              CASE WHEN d.winner_user_id=o.user_id THEN d.win_address END AS address
       FROM orders o JOIN products p ON p.id=o.product_id
       LEFT JOIN draws d ON d.product_id=o.product_id
-      WHERE o.user_id=$1 ORDER BY o.created_at DESC`, [req.user.id]);
+      WHERE o.user_id=$1 AND o.deleted_at IS NULL ORDER BY o.created_at DESC`, [req.user.id]);
     res.json({ ok: true, orders: rows });
   } catch (e) { next(e); }
 });
@@ -345,7 +346,7 @@ router.get('/recharges/:id', requireAuth, async (req, res, next) => {
 router.post('/address', requireAuth, async (req, res, next) => {
   try {
     const b = req.body || {};
-    const { rows: dr } = await pool.query(`SELECT * FROM draws WHERE product_id=$1`, [b.productId]);
+    const { rows: dr } = await pool.query(`SELECT d.* FROM draws d JOIN products p ON p.id=d.product_id WHERE d.product_id=$1 AND ${visibleDrawHistory}`, [b.productId]);
     const d = dr[0];
     if (!d || !d.winner_user_id) return res.status(400).json({ ok: false, msg: '尚未揭晓' });
     if (d.winner_user_id !== req.user.id)

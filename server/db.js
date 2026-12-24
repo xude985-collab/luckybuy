@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS orders (
   numbers     TEXT NOT NULL,
   paid_coins  INTEGER NOT NULL DEFAULT 0,
   free_coins  INTEGER NOT NULL DEFAULT 0,
+  deleted_at  BIGINT,
   created_at  BIGINT NOT NULL
 );
 
@@ -241,6 +242,7 @@ export async function initDB({seed=true} = {}) {
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS request_key TEXT`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS use_free BOOLEAN`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted_at BIGINT`,
       `ALTER TABLE orders ADD COLUMN IF NOT EXISTS membership_coins INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE membership_coin_lots ALTER COLUMN expires_at DROP NOT NULL`,
       `UPDATE membership_coin_lots SET expires_at=NULL WHERE expires_at IS NOT NULL`,
