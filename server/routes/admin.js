@@ -7,7 +7,7 @@ import { attachUser, requireAdmin, getConfig, genId, withTransaction, walletTx }
 import { fetchAmazon } from '../lib/amazon.js';
 import { fetchSaleyee } from '../lib/saleyee.js';
 import { fetchDoba } from '../lib/doba.js';
-import {formatProduct,productColumns} from './shop.js';
+import {formatProduct,productColumns,availabilityOrder} from './shop.js';
 import {importSaleyeeBatch} from '../lib/saleyeeCatalog.js';
 
 import {productUrl} from '../lib/productUrl.js';
@@ -132,7 +132,7 @@ router.get('/products', requireAdmin, async (req, res, next) => {
       `SELECT ${productColumns}, COALESCE(s.total,0) AS sold FROM products p
        LEFT JOIN (SELECT product_id, SUM(shares) AS total FROM orders GROUP BY product_id) s
          ON s.product_id=p.id
-       ${where} ORDER BY p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[search,category,limit,(page-1)*limit]);
+       ${where} ORDER BY ${availabilityOrder},p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[search,category,limit,(page-1)*limit]);
     res.json({ ok: true, products: rows.map(formatProduct),total,page,pages:Math.max(1,Math.ceil(total/limit)) });
   } catch (e) { next(e); }
 });

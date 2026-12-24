@@ -347,11 +347,15 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  const first=(await api('/admin/products?category='+category+'&limit=30&page=1',undefined,adminCookie)).data;
  const last=(await api('/admin/products?category='+category+'&limit=30&page=3',undefined,adminCookie)).data;
  assert.equal(first.total,65);assert.equal(first.products.length,30);assert.equal(last.products.length,5);assert.ok(!first.products.some(p=>last.products.some(q=>q.id===p.id)));assert.ok(!('supplier_data' in first.products[0]));
+ assert.ok(first.products.every(p=>p.status!=='unavailable'));assert.equal(last.products.at(-1).id,created.data.ids[0]);
  const found=(await api('/admin/products?search=90000001',undefined,adminCookie)).data;assert.equal(found.total,1);assert.equal(found.products[0].id,id);
- const catalog=(await api('/shop/catalog?category='+category+'&limit=50')).data;assert.equal(catalog.total,64);assert.ok(!catalog.products.some(p=>p.id===created.data.ids[0]));
+ const catalog=(await api('/shop/catalog?category='+category+'&limit=50')).data;assert.equal(catalog.total,65);assert.ok(!catalog.products.some(p=>p.id===created.data.ids[0]));
+ const catalogLast=(await api('/shop/catalog?category='+category+'&limit=50&page=2')).data;assert.equal(catalogLast.products.length,15);assert.equal(catalogLast.products.at(-1).id,created.data.ids[0]);assert.equal(catalogLast.products.at(-1).status,'unavailable');
+ const legacyLast=(await api('/shop/products?category='+category+'&limit=50&page=2')).data;assert.equal(legacyLast.products.at(-1).id,created.data.ids[0]);
+ const unavailableSearch=(await api('/shop/catalog?category='+category+'&search=90000000')).data;assert.equal(unavailableSearch.total,1);assert.equal(unavailableSearch.products[0].status,'unavailable');
  const search=(await api('/shop/catalog?search=90000001&category='+category)).data;assert.equal(search.total,1);assert.equal(search.products[0].id,id);
  assert.equal((await api('/shop/catalog?search=does-not-exist')).data.total,0);
- const categoryRow=(await api('/shop/categories')).data.categories.find(c=>c.key===category);assert.equal(categoryRow.product_count,64);
+ const categoryRow=(await api('/shop/categories')).data.categories.find(c=>c.key===category);assert.equal(categoryRow.product_count,65);
  assert.equal((await api('/wallet/buy',{productId:created.data.ids[0],shares:1,requestKey:'unavailable-supplier-product'},adminCookie)).status,400);
  const detail=(await api('/shop/products/'+id)).data.product;assert.equal(detail.sku,'90000001');assert.equal(detail.gallery.length,33);assert.ok(detail.desc.length>2000);assert.equal(detail.totalShares,302);
  await pool.query("INSERT INTO orders(id,user_id,product_id,shares,numbers,paid_coins,free_coins,created_at) VALUES ('o_supplier_protected','u_test',$1,1,'[1]',1,0,1)",[id]);

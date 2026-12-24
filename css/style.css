@@ -213,6 +213,7 @@ img { max-width: 100%; }
 .card-buy-btn:hover { background: var(--brand-dark); }
 .card-buy-btn:disabled { opacity: .6; cursor: not-allowed; }
 .card-buy-section { margin-top: 10px; }
+.card-stock-note { margin-top: 10px; padding: 10px; border-radius: 20px; background: #eee; color: #666; text-align: center; }
 .card-qty {
   display: flex; align-items: center; justify-content: center; gap: 0;
 }
@@ -250,6 +251,7 @@ img { max-width: 100%; }
   background: #fff3e0; color: var(--brand-dark);
 }
 .badge.done { background: #e8f5e9; color: var(--ok); }
+.badge.unavailable { background: #eee; color: #666; }
 
 /* 按钮 */
 .btn {

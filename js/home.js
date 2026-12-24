@@ -87,8 +87,10 @@ function cardHtml(p, index = 0) {
   const remain = p.totalShares - p.soldShares;
   const done = p.status === 'revealed';
   const drawing = p.status === 'drawing';
+  const unavailable = p.status === 'unavailable';
   const badge = done ? '<span class="badge done">已揭晓</span>'
     : drawing ? '<span class="badge drawing">揭晓中</span>'
+    : unavailable ? '<span class="badge unavailable">暂不可售</span>'
     : '<span class="badge">进行中</span>';
   let countdownBlock = '';
   if (drawing) {
@@ -101,7 +103,7 @@ function cardHtml(p, index = 0) {
     ? `<img src="${escapeHtml(cardImageUrl(p.gallery[0].url))}" data-original-src="${escapeHtml(p.gallery[0].url)}" onerror="this.onerror=null;this.src=this.dataset.originalSrc" alt="${escapeHtml(p.name)}" loading="${index < 4 ? 'eager' : 'lazy'}" decoding="async" style="width:100%;height:100%;object-fit:contain;background:#fff">`
     : escapeHtml(p.img || '🎁');
   let buySection = '';
-  if (!done && !drawing && !p.pricingPending) {
+  if (p.status === 'active' && !p.pricingPending) {
     buySection = `
       <div class="card-buy-section" onclick="event.stopPropagation()">
         <div class="card-qty">
@@ -119,6 +121,7 @@ function cardHtml(p, index = 0) {
       </div>`;
   }
   if(p.pricingPending)buySection='<div class="card-buy-section">商品价格待核实，暂未开放参与</div>';
+  if(unavailable)buySection='<div class="card-stock-note">暂不可参与</div>';
   return `
     <div class="card" onclick="location.href='detail.html?id=${p.id}'">
       <div class="thumb">${cover}</div>

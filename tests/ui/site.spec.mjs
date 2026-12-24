@@ -44,7 +44,9 @@ test('后台商品按页查询SKU，充值页不读取整库',async({page})=>{
 });
 
 test('缺货商品详情没有参与按钮，历史订单结果独立显示',async({page})=>{
- await mockAPI(page,{product:{...product,status:'unavailable'}});await page.goto('/detail.html?id=p_test');await expect(page.locator('#detail')).toContainText('暂不可参与');await expect(page.locator('#qty')).toHaveCount(0);
+ await mockAPI(page,{product:{...product,status:'unavailable'}});await page.goto('/index.html');await expect(page.locator('.card .badge')).toHaveText('暂不可售');await expect(page.locator('.card-stock-note')).toHaveText('暂不可参与');await expect(page.locator('.card-qty')).toHaveCount(0);await expect(page.locator('.card-buy-btn')).toHaveCount(0);expect(await page.evaluate(()=>catalogAllowsPurchase('p_test'))).toBeFalsy();
+ await page.evaluate(()=>renderGrid());await expect(page.locator('.card-buy-btn')).toHaveCount(0);
+ await page.goto('/detail.html?id=p_test');await expect(page.locator('#detail')).toContainText('暂不可参与');await expect(page.locator('#qty')).toHaveCount(0);
  await page.route('**/api/wallet/orders',r=>r.fulfill({json:{ok:true,orders:[{...order,product_status:'done',win_number:1}]}}));
  await page.goto('/orders.html');await expect(page.locator('#orders')).toContainText('幸运中选');
 });
