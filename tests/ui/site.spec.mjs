@@ -49,6 +49,15 @@ test('缺货商品详情没有参与按钮，历史订单结果独立显示',asy
  await page.goto('/orders.html');await expect(page.locator('#orders')).toContainText('幸运中选');
 });
 
+for(const width of [390,1440])test(`前台按SKU搜索并拒绝迟到的旧搜索结果 ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:900});await mockAPI(page);let slowRequested=false;
+ await page.route('**/api/shop/catalog?**',async r=>{const q=new URL(r.request().url()).searchParams.get('search')||'';if(q==='00012345'){slowRequested=true;await new Promise(resolve=>setTimeout(resolve,600));return r.fulfill({json:{ok:true,products:[{...product,id:'p_slow',sku:'00012345',name:'旧搜索结果'}],total:1,pages:1}})}return r.fulfill({json:{ok:true,products:[q?{...product,id:'p_found',sku:'00000009',name:'目标搜索商品'}:product],total:1,pages:1}})});
+ await page.goto('/index.html');await expect(page.locator('.card .name')).toHaveText(product.name);
+ await page.locator('#catalog-search').fill('00012345');await page.locator('#catalog-search-form button[type="submit"]').click();await expect.poll(()=>slowRequested).toBe(true);
+ await page.locator('#catalog-search').fill('目标');await page.locator('#catalog-search-form button[type="submit"]').click();await expect(page.locator('.card .sku')).toHaveText('00000009');await page.waitForTimeout(700);await expect(page.locator('.card .name')).toHaveText('目标搜索商品');
+ expect(await page.evaluate(()=>catalogAllowsPurchase('p_found'))).toBe(true);await page.locator('#catalog-clear').click();await expect(page.locator('.card .name')).toHaveText(product.name);await expect(page.locator('#catalog-search')).toHaveValue('');expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2)).toBe(false);
+});
+
 for (const width of [320, 390, 768, 1024, 1440]) {
   test(`主要页面在 ${width}px 宽度可用`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

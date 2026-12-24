@@ -7,6 +7,10 @@
   <link rel="stylesheet" href="css/membership.css?v=20261204contact">
   <link rel="stylesheet" href="css/style.css?v=20261204drandbuttons">
   <style>
+    .catalog-search {grid-column:2;display:flex;align-items:center;gap:8px;margin:0;flex-wrap:wrap;}
+    .catalog-search input {flex:1;min-width:130px;width:auto;}
+    @media (max-width:900px){.home-layout > .catalog-search {order:0;padding:0 20px;}}
+    @media (max-width:600px){.home-layout > .catalog-search {padding:0 12px;}}
     @media (max-width:600px) {
       .home-page .trust-banner > span:not(.trust-icon) { white-space:normal; overflow:visible; line-height:1.6; }
     }
@@ -36,6 +40,11 @@
   </div>
   <div class="home-layout">
     <div id="cat-tabs" class="cat-tabs"><div class="category-options"></div><span class="catalog-support" data-membership-email hidden></span></div>
+    <form id="catalog-search-form" class="catalog-search" role="search">
+      <input id="catalog-search" name="search" type="search" maxlength="100" autocomplete="off" aria-label="搜索商品名称或SKU" placeholder="搜索商品名称或 SKU">
+      <button class="btn" type="submit">搜索</button>
+      <button class="btn ghost" id="catalog-clear" type="button" style="display:none">清除</button>
+    </form>
     <aside class="left-col">
       <div id="live-feed" class="live-feed">
         <div class="live-feed-header">🔥 实时抢购动态</div>
@@ -55,9 +64,9 @@
   <footer class="site-support-footer" aria-label="客户服务"><span data-membership-email></span></footer>
   <script src="js/seed.js?v=20261111full2"></script>
   <script src="js/rng.js?v=20261111full2"></script>
-  <script src="js/store.js?v=20261224supplier"></script>
+  <script src="js/store.js?v=20261224search"></script>
   <script src="js/common.js?v=20261224catalog"></script>
-  <script src="js/home.js?v=20261224supplier"></script>
+  <script src="js/home.js?v=20261224search"></script>
   <script src="js/membership.js?v=20261204resume"></script>
 </body>
 </html>

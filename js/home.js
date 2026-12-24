@@ -151,7 +151,10 @@ function cardImageUrl(url) {
 }
 let activeCat = 'all';
 let currentPage = 1;
+let activeSearch='';
+const catalogKey=()=>JSON.stringify([activeCat,currentPage,activeSearch]);
 const PAGE_SIZE = window.innerWidth <= 600 ? 8 : 16;
+function searchCatalog(value){activeSearch=String(value||'').trim().slice(0,100);currentPage=1;document.getElementById('catalog-search').value=activeSearch;document.getElementById('catalog-clear').style.display=activeSearch?'inline-block':'none';renderGrid();}
 
 function renderCatTabs() {
   const tabs = [{ key: 'all', name: '全部商品', icon: '🏷️' }].concat(Store.listCategories().filter(c=>c.productCount!==0));
@@ -203,7 +206,7 @@ async function renderGrid({ resetQuantities = false } = {}) {
   clearTimeout(catalogRetryTimer);
   clearTimeout(catalogSlowTimer);
   const seq=++gridRequest;
-  const requestedKey = `${activeCat}:${currentPage}`;
+  const requestedKey = catalogKey();
   const grid=document.getElementById('grid');
   grid.setAttribute('aria-busy', 'true');
   if (displayedCatalogKey !== requestedKey) {
@@ -229,7 +232,7 @@ async function renderGrid({ resetQuantities = false } = {}) {
       loading.append(retry);
     }
   }, 8000);
-  const r=await Store.catalog(currentPage,PAGE_SIZE,activeCat).catch(() => ({ok:false}));
+  const r=await Store.catalog(currentPage,PAGE_SIZE,activeCat,'active',activeSearch).catch(() => ({ok:false}));
   if(seq!==gridRequest)return;
   clearTimeout(catalogSlowTimer);
   document.body.classList.remove('home-catalog-loading');
@@ -260,7 +263,7 @@ async function renderGrid({ resetQuantities = false } = {}) {
   scheduleHomeDrawPoll();
   if(currentPage>totalPages){currentPage=totalPages;return renderGrid();}
   if (!total) {
-    grid.innerHTML = '<div class="empty">该类别下暂无商品。</div>';
+    grid.innerHTML = activeSearch?'<div class="empty">未找到匹配商品，请尝试其他名称或 SKU。</div>':'<div class="empty">该类别下暂无商品。</div>';
     removePagination();
     return;
   }
@@ -367,7 +370,7 @@ function catalogAllowsPurchase(pid) {
   const grid = document.getElementById('grid');
   const button = document.getElementById('cbtn-' + pid);
   return grid.getAttribute('aria-busy') === 'false'
-    && displayedCatalogKey === `${activeCat}:${currentPage}`
+    && displayedCatalogKey === catalogKey()
     && !grid.querySelector('.catalog-error') && button && !button.disabled;
 }
 let cardBuying=false;
@@ -454,6 +457,8 @@ function syncHomeIdentity() {
   });
 }
 function bootHome() {
+  document.getElementById('catalog-search-form')?.addEventListener('submit',event=>{event.preventDefault();searchCatalog(document.getElementById('catalog-search').value);});
+  document.getElementById('catalog-clear')?.addEventListener('click',()=>searchCatalog(''));
   renderMobNav('home', null);
   const grid = document.getElementById('grid');
   const sidebar = document.querySelector('.left-col');

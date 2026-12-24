@@ -209,8 +209,8 @@ const Store = (() => {
     cache.products = (r.products || []).map(p => normProduct(p));
     indexProducts();
   }
-  async function catalog(page,limit,category='all',status='active'){
-    const r=await get('/shop/catalog?page='+page+'&limit='+limit+'&category='+encodeURIComponent(category)+'&status='+status);
+  async function catalog(page,limit,category='all',status='active',search=''){
+    const r=await get('/shop/catalog?page='+page+'&limit='+limit+'&category='+encodeURIComponent(category)+'&status='+status+(search?'&search='+encodeURIComponent(search):''));
     if(r.ok){r.products=(r.products||[]).map(p=>normProduct(p));for(const p of r.products){cache.productMap[p.id]=p;const i=cache.products.findIndex(x=>x.id===p.id);if(i>=0)cache.products[i]=p;else cache.products.push(p);}}
     return r;
   }
