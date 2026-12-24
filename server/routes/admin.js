@@ -7,6 +7,8 @@ import { attachUser, requireAdmin, getConfig, genId, withTransaction, walletTx }
 import { fetchAmazon } from '../lib/amazon.js';
 import { fetchSaleyee } from '../lib/saleyee.js';
 import { fetchDoba } from '../lib/doba.js';
+import {formatProduct,productColumns} from './shop.js';
+import {importSaleyeeBatch} from '../lib/saleyeeCatalog.js';
 
 import {productUrl} from '../lib/productUrl.js';
 import {audit, bad, integer, resetSales} from '../lib/operations.js';
@@ -122,14 +124,22 @@ router.post('/config', requireAdmin, async (req, res, next) => {
 // ---- 商品管理 ----
 router.get('/products', requireAdmin, async (req, res, next) => {
   try {
+    const page=Math.max(1,parseInt(req.query.page)||1),limit=Math.min(50,Math.max(1,parseInt(req.query.limit)||30));
+    const search=String(req.query.search||'').trim().slice(0,200),category=String(req.query.category||'all');
+    const where="WHERE NOT p.catalog_archived AND ($1='' OR p.sku ILIKE '%'||$1||'%' OR p.name ILIKE '%'||$1||'%') AND ($2='all' OR p.category=$2)";
+    const total=Number((await pool.query(`SELECT COUNT(*) AS n FROM products p ${where}`,[search,category])).rows[0].n);
     const { rows } = await pool.query(
-      `SELECT p.*, COALESCE(s.total,0) AS sold FROM products p
+      `SELECT ${productColumns}, COALESCE(s.total,0) AS sold FROM products p
        LEFT JOIN (SELECT product_id, SUM(shares) AS total FROM orders GROUP BY product_id) s
          ON s.product_id=p.id
-       WHERE NOT p.catalog_archived ORDER BY p.created_at DESC`);
-    res.json({ ok: true, products: rows.map(p => ({ ...p, sold: Number(p.sold) })) });
+       ${where} ORDER BY p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[search,category,limit,(page-1)*limit]);
+    res.json({ ok: true, products: rows.map(formatProduct),total,page,pages:Math.max(1,Math.ceil(total/limit)) });
   } catch (e) { next(e); }
 });
+
+router.post('/import-saleyee-catalog',requireAdmin,async(req,res,next)=>{try{
+ const result=await importSaleyeeBatch(req.body.products,req.user.id);res.json({ok:true,...result});
+}catch(e){next(e)}});
 
 router.post('/products', requireAdmin, async (req, res, next) => {
   try {

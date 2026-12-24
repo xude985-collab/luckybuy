@@ -238,7 +238,7 @@ function showWinCelebration(p) {
     if (r.ok) {
       toast('收货地址已提交 ✓');
       mask.remove();
-      await Store.refreshProducts();
+      await Store.refreshProduct(p.id);
       await Store.refreshNotifications();
     } else {
       toast(r.msg || '提交失败');

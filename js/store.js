@@ -1,5 +1,5 @@
 /* Store —— 后端 API 客户端 + 内存缓存门面
-   设计：init() 异步拉全量数据填缓存；页面的同步 getter 读缓存，
+   设计：init() 按页面拉取数据，商品目录分页；同步 getter 读缓存，
    写操作调后端 API 后刷新对应缓存。页面渲染代码基本不用改，
    仅需把首屏渲染包进 Store.ready，写操作处加 await。 */
 const Store = (() => {
@@ -150,6 +150,7 @@ const Store = (() => {
       address: o.address ? safeParse(o.address) : null,
       time: new Date(Number(o.created_at)).toISOString(),
       winNumber: o.win_number,
+      productStatus: o.product_status === 'done' ? 'revealed' : o.product_status,
     };
   }
   function parseNumbers(s) {
@@ -211,6 +212,11 @@ const Store = (() => {
   async function catalog(page,limit,category='all',status='active'){
     const r=await get('/shop/catalog?page='+page+'&limit='+limit+'&category='+encodeURIComponent(category)+'&status='+status);
     if(r.ok){r.products=(r.products||[]).map(p=>normProduct(p));for(const p of r.products){cache.productMap[p.id]=p;const i=cache.products.findIndex(x=>x.id===p.id);if(i>=0)cache.products[i]=p;else cache.products.push(p);}}
+    return r;
+  }
+  async function adminProductPage(page=1,search='',category='all'){
+    const r=await get('/admin/products?page='+page+'&limit=30&search='+encodeURIComponent(search)+'&category='+encodeURIComponent(category));
+    if(r.ok){r.products=(r.products||[]).map(p=>normProduct(p));for(const p of r.products)cache.productMap[p.id]=p;}
     return r;
   }
   async function refreshProduct(id){
@@ -359,7 +365,7 @@ const Store = (() => {
       return r;
     }
     await Promise.all([
-      refreshProducts().catch(() => {}),
+      refreshProduct(id).catch(() => {}),
       refreshOrders().catch(() => {}),
       refreshWallet().catch(() => {}),
     ]);
@@ -403,7 +409,7 @@ const Store = (() => {
     if (!Number.isInteger(body.pricePerShare) || body.pricePerShare < 1 || !Number.isInteger(body.totalShares) || body.totalShares < 1)
       return {ok:false,msg:'请填写有效的每份金额及总份数（正整数），未获取价格时请补填后再保存'};
     const r = await post('/admin/products', body);
-    if (r.ok) await refreshProducts();
+    if (r.ok&&r.id) await refreshProduct(r.id);
     return { ok: r.ok, msg: r.msg || (r.ok ? '已保存' : '保存失败') };
   }
   // gallery 输入：字符串数组（每行一个 URL）→ [{type,url}]
@@ -419,7 +425,7 @@ const Store = (() => {
   }
   async function removeProduct(id) {
     const r = await del('/admin/products/' + id);
-    if (r.ok) await refreshProducts();
+    if (r.ok) {cache.products=cache.products.filter(p=>p.id!==id);delete cache.productMap[id];}
     return r;
   }
   async function saveConfig(patch) {
@@ -523,7 +529,7 @@ const Store = (() => {
       const r = await post('/wallet/draw/' + p.id, {});
       if (r && r.ok && r.done) changed = true;
     }
-    if (changed) { await refreshProducts(); await refreshWinners(); }
+    if (changed) { await refreshNotifications(); await refreshWinners(); }
   }
 
   // ---- 初始化：拉取首屏所需的全部数据 ----
@@ -551,7 +557,6 @@ const Store = (() => {
       if(/\/detail(?:\.html)?$/.test(location.pathname)){await Promise.all([refreshCategories(),refreshProduct(new URLSearchParams(location.search).get('id')),refreshMe().then(refreshOrders)]);return;}
       await Promise.all([
         refreshCategories(),
-        /^\/(?:index(?:\.html)?)?$/.test(location.pathname)?Promise.resolve():refreshProducts(),
         refreshWinners(),
         refreshRecentBuys(),
         refreshConfig(),
@@ -574,7 +579,7 @@ const Store = (() => {
     listProducts, getProduct, listCategories, categoryOf,
     productFreeUsed, winnersFeed, recentBuys, getConfig, myOrders,
     // 刷新
-    refreshProducts, refreshRecentBuys, refreshWinners, refreshProduct, catalog, refreshNotifications,
+    refreshProducts, refreshRecentBuys, refreshWinners, refreshProduct, catalog, adminProductPage, refreshNotifications,
     notificationProducts:()=>cache.notifications??cache.products,
     errors:()=>Array.from(errors.values()), request:http, paymentMethods:()=>cache.paymentMethods||{}, getRechargeHistory,refreshRecharge,
     // 购买/地址

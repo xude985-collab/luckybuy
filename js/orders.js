@@ -59,8 +59,8 @@ function orderProductLink(o) {
 function renderOrderTable(orders) {
   const rows = orders.map(o => {
     const p = Store.getProduct(o.productId);
-    const revealed = p && p.status === 'revealed';
-    const won = revealed && o.numbers.includes(p.winNumber);
+    const revealed = o.productStatus === 'revealed' || (p && p.status === 'revealed');
+    const won = revealed && o.numbers.includes(o.winNumber ?? p?.winNumber);
     const nums = o.numbers.length > 10
       ? o.numbers.slice(0, 10).join(', ') + ` … 共 ${o.numbers.length} 个`
       : o.numbers.join(', ');
@@ -95,8 +95,8 @@ function renderOrderTable(orders) {
 function renderOrderCards(orders) {
   return '<div class="order-cards">' + orders.map(o => {
     const p = Store.getProduct(o.productId);
-    const revealed = p && p.status === 'revealed';
-    const won = revealed && o.numbers.includes(p.winNumber);
+    const revealed = o.productStatus === 'revealed' || (p && p.status === 'revealed');
+    const won = revealed && o.numbers.includes(o.winNumber ?? p?.winNumber);
     const nums = o.numbers.length > 8
       ? o.numbers.slice(0, 8).join(', ') + ` …共${o.numbers.length}个`
       : o.numbers.join(', ');

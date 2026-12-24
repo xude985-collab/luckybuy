@@ -2,6 +2,7 @@
 let editingId = null;
 let allUsers = [];
 let pkgList = [];
+let productPage=1,productPages=1;
 
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function v(id) { return document.getElementById(id).value.trim(); }
@@ -54,9 +55,14 @@ async function loadRecentOrders() {
 }
 
 // ========== Products ==========
-async function loadProducts() {
-  const list = Store.listProducts();
-  renderProductList(list);
+async function loadProducts(page=productPage) {
+  const el=document.getElementById('admin-list');el.textContent='正在加载商品…';
+  const r=await Store.adminProductPage(page,document.getElementById('product-search')?.value||'',document.getElementById('product-category')?.value||'all');
+  if(!r.ok){el.textContent=r.msg||'商品加载失败';return;}
+  productPage=r.page||page;productPages=r.pages||1;
+  renderProductList(r.products||[]);
+  document.getElementById('product-page-info').textContent=`共 ${r.total??r.products?.length??0} 件 · 第 ${productPage}/${productPages} 页`;
+  document.getElementById('product-prev').disabled=productPage<=1;document.getElementById('product-next').disabled=productPage>=productPages;
 }
 
 function renderProductList(list) {
@@ -66,7 +72,7 @@ function renderProductList(list) {
   list.forEach(p => {
     const sold = p.soldShares || 0;
     const pct = p.totalShares ? Math.round(sold / p.totalShares * 100) : 0;
-    const state = p.status === 'revealed' ? '已揭晓' : p.status === 'drawing' ? '揭晓中' : '进行中';
+    const state = p.status === 'revealed' ? '已揭晓' : p.status === 'drawing' ? '揭晓中' : p.status === 'unavailable'?'暂不可售':'进行中';
     html += `<tr>
       <td>${esc(p.sku||'—')}</td>
       <td>${escapeHtml(p.img||'')} ${esc(p.name)}</td>
@@ -84,6 +90,7 @@ function fillCategoryOptions() {
   sel.innerHTML = Store.listCategories()
     .map(c => `<option value="${c.key}">${escapeHtml(c.icon)} ${escapeHtml(c.name)}（${c.prefix}）</option>`)
     .join('');
+  document.getElementById('product-category').innerHTML='<option value="all">全部目录</option>'+Store.listCategories().map(c=>`<option value="${escapeHtml(c.key)}">${escapeHtml(c.name)}</option>`).join('');
 }
 
 function fieldsFrom(p) {
@@ -629,6 +636,8 @@ onReady(() => {
   // Products
   fillCategoryOptions();
   fieldsFrom(null);
+  document.getElementById('product-search-form').addEventListener('submit',e=>{e.preventDefault();loadProducts(1);});
+  document.getElementById('product-category').addEventListener('change',()=>loadProducts(1));
   loadProducts();
   // Users are loaded when their tab opens.
 

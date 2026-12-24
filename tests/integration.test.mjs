@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {supplierProduct} from './fixtures/saleyee-product.mjs';
 import {PGlite} from '@electric-sql/pglite';
 // A real PostgreSQL WASM engine in memory. Never read production credentials.
 process.env.DOTENV_CONFIG_PATH='__test_no_env__';
@@ -333,4 +334,26 @@ test('Amazon price requires selected ASIN match, not recommendation text, and re
  const a=inspectAmazonIdentity(html,'B0DPNKVFVW');assert.equal(a.matched,true);assert.equal(a.specs[1].v,'Charcoal Gray');
  assert.equal(inspectAmazonIdentity(html,'B0DWG2XQXF').matched,false);
  assert.equal(inspectAmazonIdentity('<a href="/dp/B0DPNKVFVW">Recommendation</a>','B0DPNKVFVW').matched,false);
+});
+
+test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates, pagination and paid-round prices',async()=>{
+ const {normalizeSaleyee}=await import('../server/lib/saleyeeCatalog.js');
+ for(const row of [supplierProduct('67778771',150),{...supplierProduct(),currency:'CNY'},{...supplierProduct(),sourceUrl:'https://example.com/item/67778771.html?warehouseId=123'},{...supplierProduct(),referencePrice:200}])assert.throws(()=>normalizeSaleyee(row));
+ const p=normalizeSaleyee(supplierProduct());assert.equal(p.totalShares,326);assert.equal(p.freeQuota,16);assert.equal(p.gallery.length,33);assert.ok(p.desc.length>2000);
+ const rows=Array.from({length:65},(_,i)=>supplierProduct(String(90000000+i),200+i));rows[0].stock=0;
+ const created=await api('/admin/import-saleyee-catalog',{products:rows},adminCookie);assert.equal(created.data.ok,true,JSON.stringify(created.data));assert.equal(created.data.created,65);assert.equal(created.data.unavailable,1);
+ const id=created.data.ids[1],category=normalizeSaleyee(rows[0]).category;
+ const first=(await api('/admin/products?category='+category+'&limit=30&page=1',undefined,adminCookie)).data;
+ const last=(await api('/admin/products?category='+category+'&limit=30&page=3',undefined,adminCookie)).data;
+ assert.equal(first.total,65);assert.equal(first.products.length,30);assert.equal(last.products.length,5);assert.ok(!first.products.some(p=>last.products.some(q=>q.id===p.id)));assert.ok(!('supplier_data' in first.products[0]));
+ const found=(await api('/admin/products?search=90000001',undefined,adminCookie)).data;assert.equal(found.total,1);assert.equal(found.products[0].id,id);
+ const catalog=(await api('/shop/catalog?category='+category+'&limit=50')).data;assert.equal(catalog.total,64);assert.ok(!catalog.products.some(p=>p.id===created.data.ids[0]));
+ assert.equal((await api('/wallet/buy',{productId:created.data.ids[0],shares:1,requestKey:'unavailable-supplier-product'},adminCookie)).status,400);
+ const detail=(await api('/shop/products/'+id)).data.product;assert.equal(detail.sku,'90000001');assert.equal(detail.gallery.length,33);assert.ok(detail.desc.length>2000);assert.equal(detail.totalShares,302);
+ await pool.query("INSERT INTO orders(id,user_id,product_id,shares,numbers,paid_coins,free_coins,created_at) VALUES ('o_supplier_protected','u_test',$1,1,'[1]',1,0,1)",[id]);
+ const changed=supplierProduct('90000001',400);const update=await api('/admin/import-saleyee-catalog',{products:[changed]},adminCookie);assert.equal(update.data.updated,1);assert.equal(update.data.protected,1);
+ const preserved=(await api('/shop/products/'+id)).data.product;assert.equal(preserved.totalShares,302);assert.equal(preserved.pricing.referencePrice,201);
+ const stored=(await pool.query('SELECT supplier_data FROM products WHERE id=$1',[id])).rows[0];assert.equal(stored.supplier_data.referencePrice,400);
+ const repeat=await api('/admin/import-saleyee-catalog',{products:rows.slice(2)},adminCookie);assert.equal(repeat.data.created,0);assert.equal(repeat.data.updated,63);
+ await pool.query("DELETE FROM orders WHERE id='o_supplier_protected'");await pool.query('DELETE FROM products WHERE id=ANY($1)',[created.data.ids]);
 });

@@ -5,10 +5,11 @@ import { attachUser } from '../lib/helpers.js';
 import { roundTime } from '../lib/drand.js';
 
 const router = express.Router();
+export const productColumns='p.id,p.sku,p.name,p.category,p.emoji,p.price_per_share,p.total_shares,p.free_quota,p.free_used,p."desc",p.gallery,p.specs,p.source_url,p.status,p.created_at,p.pricing,p.catalog_archived';
 
 function safeJSON(s, d) { try { return s ? JSON.parse(s) : d; } catch { return d; } }
 
-function formatProduct(p) {
+export function formatProduct(p) {
   if (!p) return null;
   const out = {
     id: p.id, sku: p.sku, name: p.name, category: p.category, emoji: p.emoji,
@@ -50,8 +51,9 @@ router.get('/categories', async (req, res, next) => {
 router.get('/products', async (req, res, next) => {
   try {
     const cat = req.query.category;
+    const limit=Math.min(50,Math.max(1,parseInt(req.query.limit)||50)),page=Math.max(1,parseInt(req.query.page)||1);
     let rows;
-    const base = `SELECT p.*, COALESCE(s.total,0) AS sold,
+    const base = `SELECT ${productColumns}, COALESCE(s.total,0) AS sold,
          d.round AS draw_round, d.win_number, d.winner_user_id, d.randomness, d.signature, d.win_address,
          wu.name AS winner_name
        FROM products p
@@ -60,10 +62,10 @@ router.get('/products', async (req, res, next) => {
        LEFT JOIN draws d ON d.product_id=p.id
        LEFT JOIN users wu ON wu.id=d.winner_user_id`;
     if (cat) {
-      const r = await pool.query(base + ` WHERE NOT p.catalog_archived AND p.category=$1 ORDER BY p.created_at DESC`, [cat]);
+      const r = await pool.query(base + ` WHERE NOT p.catalog_archived AND p.category=$1 ORDER BY p.created_at DESC,p.id LIMIT $2 OFFSET $3`, [cat,limit,(page-1)*limit]);
       rows = r.rows;
     } else {
-      const r = await pool.query(base + ` WHERE NOT p.catalog_archived ORDER BY p.created_at DESC`);
+      const r = await pool.query(base + ` WHERE NOT p.catalog_archived ORDER BY p.created_at DESC,p.id LIMIT $1 OFFSET $2`,[limit,(page-1)*limit]);
       rows = r.rows;
     }
     res.json({ ok: true, products: rows.map(formatProduct) });
@@ -74,7 +76,7 @@ router.get('/products', async (req, res, next) => {
 router.get('/products/:id', async (req, res, next) => {
   try {
     const { rows: pr } = await pool.query(
-      `SELECT p.*, COALESCE(s.total,0) AS sold,
+      `SELECT ${productColumns}, COALESCE(s.total,0) AS sold,
               d.round AS draw_round, d.win_number, d.winner_user_id, d.randomness, d.signature, d.win_address,
               wu.name AS winner_name
        FROM products p
@@ -177,7 +179,7 @@ router.get('/catalog',async(req,res,next)=>{try{
  const status=req.query.status==='done'?'done':'active';
  const where="WHERE NOT p.catalog_archived AND ($1='all' OR p.category=$1) AND (($2='done' AND p.status='done') OR ($2='active' AND p.status IN ('active','drawing')))";
  const total=Number((await pool.query(`SELECT COUNT(*) AS n FROM products p ${where}`,[cat,status])).rows[0].n);
- const {rows}=await pool.query(`SELECT p.*,COALESCE(s.total,0) AS sold,d.round AS draw_round,d.win_number,d.winner_user_id,d.randomness,d.signature,d.win_address,u.name AS winner_name FROM products p LEFT JOIN (SELECT product_id,SUM(shares) AS total FROM orders GROUP BY product_id) s ON s.product_id=p.id LEFT JOIN draws d ON d.product_id=p.id LEFT JOIN users u ON u.id=d.winner_user_id ${where} ORDER BY COALESCE(s.total,0)::numeric/GREATEST(p.total_shares,1) DESC,p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[cat,status,limit,(page-1)*limit]);
+ const {rows}=await pool.query(`SELECT ${productColumns},COALESCE(s.total,0) AS sold,d.round AS draw_round,d.win_number,d.winner_user_id,d.randomness,d.signature,d.win_address,u.name AS winner_name FROM products p LEFT JOIN (SELECT product_id,SUM(shares) AS total FROM orders GROUP BY product_id) s ON s.product_id=p.id LEFT JOIN draws d ON d.product_id=p.id LEFT JOIN users u ON u.id=d.winner_user_id ${where} ORDER BY COALESCE(s.total,0)::numeric/GREATEST(p.total_shares,1) DESC,p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[cat,status,limit,(page-1)*limit]);
  const products=rows.map(p=>{const f=formatProduct(p);return {...f,gallery:f.gallery.slice(0,1),desc:'',specs:[]}});
  res.json({ok:true,products,total,page,pages:Math.max(1,Math.ceil(total/limit))});
 }catch(e){next(e)}});

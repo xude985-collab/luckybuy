@@ -105,7 +105,17 @@
         </div>
         <div class="admin-list-wrap">
           <h3>已上架商品</h3>
+          <form id="product-search-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <input id="product-search" aria-label="搜索商品名称或SKU" placeholder="搜索商品名称或SKU" style="flex:1;min-width:160px">
+            <select id="product-category" aria-label="筛选商品目录"><option value="all">全部目录</option></select>
+            <button class="btn" type="submit">搜索</button>
+          </form>
           <div id="admin-list"></div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn ghost" id="product-prev" onclick="loadProducts(productPage-1)">上一页</button>
+            <span id="product-page-info"></span>
+            <button class="btn ghost" id="product-next" onclick="loadProducts(productPage+1)">下一页</button>
+          </div>
         </div>
       </div>
     </section>
@@ -182,8 +192,8 @@
       </div>
     </section>
   </main>
-  <script src="js/common.js?v=20261113resilience"></script>
-  <script src="js/store.js?v=20261113resilience"></script>
-  <script src="js/admin.js?v=20261204contact"></script>
+  <script src="js/common.js?v=20261224catalog"></script>
+  <script src="js/store.js?v=20261224catalog"></script>
+  <script src="js/admin.js?v=20261224catalog"></script>
 </body>
 </html>

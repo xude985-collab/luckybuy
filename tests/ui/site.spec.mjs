@@ -21,6 +21,7 @@ async function mockAPI(page, options = {}) {
       '/admin/audit':{records:[]},
       '/admin/system-status':{database:true,payments:{stripe:false,paypal:false},mail:false},
       '/shop/products': { products: [options.product || product] },
+      '/admin/products': {products:[options.product||product],total:1,page:1,pages:1},
       '/shop/categories': { categories: [{ key: 'cleaning', name: '清洁家电', icon: '🧹', prefix: 'CL' }] },
       '/shop/config': { config: {} }, '/shop/winners': { winners: [] }, '/shop/recent-buys': { buys: [] },
       '/shop/my-wins': { wins: options.wins || [] }, '/showcase/approved': { showcases: [] },
@@ -32,6 +33,21 @@ async function mockAPI(page, options = {}) {
     await route.fulfill({ json: { ok: true, ...data } });
   });
 }
+
+test('后台商品按页查询SKU，充值页不读取整库',async({page})=>{
+ await mockAPI(page);let bulk=0;await page.route('**/api/shop/products',r=>{bulk++;return r.fulfill({json:{ok:true,products:[]}})});
+ const queries=[];await page.route('**/api/admin/products?**',r=>{const q=new URL(r.request().url()).searchParams;queries.push(q.toString());const n=Number(q.get('page'));return r.fulfill({json:{ok:true,products:[{...product,id:'p_'+n,sku:'9000000'+n,name:'第'+n+'页商品'}],total:q.get('search')?1:65,page:n,pages:q.get('search')?1:3}})});
+ await page.goto('/admin.html');await page.locator('[data-tab="products"]').click();await expect(page.locator('#admin-list')).toContainText('90000001');
+ await page.locator('#product-next').click();await expect(page.locator('#admin-list')).toContainText('90000002');await expect(page.locator('#admin-list')).not.toContainText('90000001');
+ await page.locator('#product-search').fill('90000001');await page.locator('#product-search-form button').click();await expect(page.locator('#product-page-info')).toContainText('共 1 件');expect(queries.at(-1)).toContain('search=90000001');expect(queries.at(-1)).toContain('page=1');
+ await page.goto('/recharge.html');await page.evaluate(()=>Store.ready);expect(bulk).toBe(0);
+});
+
+test('缺货商品详情没有参与按钮，历史订单结果独立显示',async({page})=>{
+ await mockAPI(page,{product:{...product,status:'unavailable'}});await page.goto('/detail.html?id=p_test');await expect(page.locator('#detail')).toContainText('暂不可参与');await expect(page.locator('#qty')).toHaveCount(0);
+ await page.route('**/api/wallet/orders',r=>r.fulfill({json:{ok:true,orders:[{...order,product_status:'done',win_number:1}]}}));
+ await page.goto('/orders.html');await expect(page.locator('#orders')).toContainText('幸运中选');
+});
 
 for (const width of [320, 390, 768, 1024, 1440]) {
   test(`主要页面在 ${width}px 宽度可用`, async ({ page }) => {

@@ -19,14 +19,18 @@ function winnerCardHtml(p) {
     </div>`;
 }
 
-function renderWinners() {
-  const list = Store.listProducts().filter(p => p.status === 'revealed');
+let winnerPage=1;
+async function renderWinners(page=1) {
   const grid = document.getElementById('winners-grid');
+  const r=await Store.catalog(page,30,'all','done');
+  if(!r.ok){grid.textContent='加载失败，请稍后重试';return;}
+  winnerPage=page;const list=r.products||[];
   if (!list.length) {
     grid.innerHTML = '<div class="empty">暂无已揭晓商品，敬请期待！</div>';
     return;
   }
   grid.innerHTML = list.map(winnerCardHtml).join('');
+  document.getElementById('winner-pages').innerHTML=`<button class="btn ghost" onclick="renderWinners(winnerPage-1)" ${page<=1?'disabled':''}>上一页</button> <span>第 ${page}/${r.pages||1} 页</span> <button class="btn ghost" onclick="renderWinners(winnerPage+1)" ${page>=(r.pages||1)?'disabled':''}>下一页</button>`;
 }
 
 onReady(() => {

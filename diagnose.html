@@ -53,7 +53,7 @@
     function checkJS() {
       log('=== 检查 JS 文件版本 ===');
 
-      fetch('https://luckybuy.vip/js/common.js')
+      fetch('https://luckybuy.vip/js/common.js?v=20261224catalog
         .then(r => r.text())
         .then(code => {
           if (code.includes('如果没有用户数据，完全跳过')) {

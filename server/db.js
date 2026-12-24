@@ -246,6 +246,8 @@ export async function initDB({seed=true} = {}) {
       `UPDATE membership_coin_lots SET expires_at=NULL WHERE expires_at IS NOT NULL`,
       `ALTER TABLE products ADD COLUMN IF NOT EXISTS pricing JSONB NOT NULL DEFAULT '{}'::jsonb`,
       `ALTER TABLE products ADD COLUMN IF NOT EXISTS catalog_archived BOOLEAN NOT NULL DEFAULT FALSE`,
+      `ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_data JSONB NOT NULL DEFAULT '{}'::jsonb`,
+      `CREATE INDEX IF NOT EXISTS products_catalog_category ON products(category,created_at DESC) WHERE NOT catalog_archived`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at BIGINT`,
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_account TEXT`,
       `UPDATE users SET deleted_account=account,account='deleted:'||id,disabled=true WHERE deleted_at IS NOT NULL AND deleted_account IS NULL`,

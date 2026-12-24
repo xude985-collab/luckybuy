@@ -4,7 +4,8 @@ import {productUrl,fetchProduct} from './productUrl.js';
  *
  * 赛盈商品页静态HTML中包含完整JSON数据（hideDefaultSkuData），
  * 描述通过公开API /Product/GetProductDescription?pid={id} 获取。
- * 两者均不需要登录，可以直接服务端抓取，和亚马逊一样只需粘贴链接。
+ * 标题和图片可以公开读取；采购报价取决于供应商账号权限。
+ * 无有效美元报价时返回0，交由管理员核对，不能据此自动上架。
  */
 
 const UA =
@@ -53,7 +54,7 @@ export async function fetchSaleyee(url) {
         );
         if (descResp.ok) {
           const descHtml = await descResp.text();
-          description = stripTags(descHtml).slice(0, 2000);
+          description = stripTags(descHtml);
         }
       } catch (e) { /* 描述获取失败不影响整体 */ }
     }
@@ -74,8 +75,8 @@ function buildDraft(data, url, sku, description) {
   let price = 0;
   let originalPrice = 0;
   const regions = data.ProductDetailRegionLogisticsProductList || [];
-  for (const region of regions) {
-    const logistics = region.ProductDetailLogisticsProductList || [];
+  for (const region of regions.filter(r=>r.CurrencyCode==='USD'&&r.WarehouseCountryCode==='US'&&Number(r.WarehouseId)===123)) {
+    const logistics = (region.ProductDetailLogisticsProductList || []).filter(p=>!p.IsSelfPick&&!/Self[ -]?Pick|自提/i.test(p.LogisticsProductName||'')).sort((a,b)=>Number(/^Standard/i.test(b.LogisticsProductName||''))-Number(/^Standard/i.test(a.LogisticsProductName||''))||Number(!!b.IsSelect)-Number(!!a.IsSelect));
     for (const lp of logistics) {
       if (lp.DiscountPrice_d && lp.DiscountPrice_d > 0) {
         price = lp.DiscountPrice_d;
@@ -95,7 +96,6 @@ function buildDraft(data, url, sku, description) {
   const gallery = (data.PictureModels || [])
     .map(p => p.OriginalImageUrl || p.FullSizeImageUrl || p.ImageUrl)
     .filter(Boolean)
-    .slice(0, 15)
     .map(u => ({ type: 'image', url: u }));
 
   // 规格

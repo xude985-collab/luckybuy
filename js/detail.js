@@ -106,6 +106,8 @@ function render() {
       </div>
       ${myResult}
       ${proofBlock}`;
+  } else if (p.status !== 'active') {
+    action='<div class="free-quota-tip">该商品暂不可参与</div>';
   } else {
     let quotaTip = '';
     const quota = p.freeQuota || 0;
