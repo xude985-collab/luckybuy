@@ -80,7 +80,7 @@ router.post('/buy', requireAuth, async (req, res, next) => {
         }
       }
       if(!Number.isSafeInteger(Number(p.price_per_share))||Number(p.price_per_share)<1)throw bad('商品价格无效，请联系管理员');
-      if(p.status!=='active')throw bad('该商品已停止参与');
+      if(p.catalog_archived||p.status!=='active')throw bad('该商品已停止参与');
 
       if(p.source_url && Number(p.total_shares)===1 && !Number(p.pricing?.referencePrice))throw bad('商品价格待核实，暂不能参与');
       const pricePerShare = Number(p.price_per_share);

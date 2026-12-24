@@ -20,7 +20,7 @@ function formatProduct(p) {
     specs: safeJSON(p.specs, []),
     sourceUrl: p.source_url || '',
     pricing: p.pricing || {},
-    status: p.status, createdAt: p.created_at,
+    status: p.catalog_archived&&p.status==='active'?'archived':p.status, createdAt: p.created_at,
     sold: Number(p.sold || 0),
   };
   if (p.draw_round != null) {
@@ -60,10 +60,10 @@ router.get('/products', async (req, res, next) => {
        LEFT JOIN draws d ON d.product_id=p.id
        LEFT JOIN users wu ON wu.id=d.winner_user_id`;
     if (cat) {
-      const r = await pool.query(base + ` WHERE p.category=$1 ORDER BY p.created_at DESC`, [cat]);
+      const r = await pool.query(base + ` WHERE NOT p.catalog_archived AND p.category=$1 ORDER BY p.created_at DESC`, [cat]);
       rows = r.rows;
     } else {
-      const r = await pool.query(base + ` ORDER BY p.created_at DESC`);
+      const r = await pool.query(base + ` WHERE NOT p.catalog_archived ORDER BY p.created_at DESC`);
       rows = r.rows;
     }
     res.json({ ok: true, products: rows.map(formatProduct) });
@@ -137,7 +137,7 @@ router.get('/winners', async (req, res, next) => {
       FROM draws d
       JOIN products p ON p.id=d.product_id
       LEFT JOIN users u ON u.id=d.winner_user_id
-      WHERE d.drawn_at IS NOT NULL AND d.drawn_at > $1
+      WHERE NOT p.catalog_archived AND d.drawn_at IS NOT NULL AND d.drawn_at > $1
       ORDER BY d.drawn_at DESC LIMIT 20`, [cutoff]);
     res.json({ ok: true, winners: rows });
   } catch (e) { next(e); }
@@ -175,7 +175,7 @@ export default router;
 router.get('/catalog',async(req,res,next)=>{try{
  const page=Math.max(1,parseInt(req.query.page)||1),limit=Math.min(50,Math.max(1,parseInt(req.query.limit)||20)),cat=String(req.query.category||'all');
  const status=req.query.status==='done'?'done':'active';
- const where="WHERE ($1='all' OR p.category=$1) AND (($2='done' AND p.status='done') OR ($2='active' AND p.status IN ('active','drawing')))";
+ const where="WHERE NOT p.catalog_archived AND ($1='all' OR p.category=$1) AND (($2='done' AND p.status='done') OR ($2='active' AND p.status IN ('active','drawing')))";
  const total=Number((await pool.query(`SELECT COUNT(*) AS n FROM products p ${where}`,[cat,status])).rows[0].n);
  const {rows}=await pool.query(`SELECT p.*,COALESCE(s.total,0) AS sold,d.round AS draw_round,d.win_number,d.winner_user_id,d.randomness,d.signature,d.win_address,u.name AS winner_name FROM products p LEFT JOIN (SELECT product_id,SUM(shares) AS total FROM orders GROUP BY product_id) s ON s.product_id=p.id LEFT JOIN draws d ON d.product_id=p.id LEFT JOIN users u ON u.id=d.winner_user_id ${where} ORDER BY COALESCE(s.total,0)::numeric/GREATEST(p.total_shares,1) DESC,p.created_at DESC,p.id LIMIT $3 OFFSET $4`,[cat,status,limit,(page-1)*limit]);
  const products=rows.map(p=>{const f=formatProduct(p);return {...f,gallery:f.gallery.slice(0,1),desc:'',specs:[]}});

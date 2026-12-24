@@ -53,7 +53,7 @@ const clampInt = (v, min, def) => Math.max(min, parseInt(v) || def);
 router.get('/overview', requireAdmin, async (req, res, next) => {
   try {
     const users = (await pool.query(`SELECT COUNT(*) c FROM users WHERE deleted_at IS NULL`)).rows[0].c;
-    const products = (await pool.query(`SELECT COUNT(*) c FROM products`)).rows[0].c;
+    const products = (await pool.query(`SELECT COUNT(*) c FROM products WHERE NOT catalog_archived`)).rows[0].c;
     const orders = (await pool.query(`SELECT COUNT(*) c FROM orders`)).rows[0].c;
     const revenue = (await pool.query(`SELECT COALESCE(SUM(paid_coins),0) s FROM orders`)).rows[0].s;
     const config = await getConfig();
@@ -126,7 +126,7 @@ router.get('/products', requireAdmin, async (req, res, next) => {
       `SELECT p.*, COALESCE(s.total,0) AS sold FROM products p
        LEFT JOIN (SELECT product_id, SUM(shares) AS total FROM orders GROUP BY product_id) s
          ON s.product_id=p.id
-       ORDER BY p.created_at DESC`);
+       WHERE NOT p.catalog_archived ORDER BY p.created_at DESC`);
     res.json({ ok: true, products: rows.map(p => ({ ...p, sold: Number(p.sold) })) });
   } catch (e) { next(e); }
 });

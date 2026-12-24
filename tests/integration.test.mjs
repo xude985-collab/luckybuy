@@ -65,6 +65,18 @@ test('integrated money/account/fulfillment workflows on isolated PostgreSQL',asy
   const balance=(await pool.query("SELECT paid_balance,free_balance FROM users WHERE id='u_test'")).rows[0];assert.equal(Number(balance.paid_balance),19);assert.equal(Number(balance.free_balance),9);
   assert.equal((await api('/wallet/buy',{...body,shares:3},userCookie)).status,409);
  });
+ await t.test('archiving removes catalog entries while preserving historical orders and replay receipts',async()=>{
+  await pool.query('UPDATE products SET catalog_archived=true WHERE id=$1',[product]);
+  for(const path of ['/shop/products','/shop/catalog','/admin/products']){
+   const response=await api(path,undefined,path.startsWith('/admin')?adminCookie:'');
+   assert.equal(response.status,200);assert.ok(!response.data.products.some(p=>p.id===product));
+  }
+  assert.equal((await api('/shop/products/'+product)).data.product.status,'archived');
+  assert.equal((await api('/wallet/buy',{productId:product,shares:1,useFree:false,requestKey:'archived-new-purchase-001'},userCookie)).status,400);
+  assert.equal((await api('/wallet/buy',{productId:product,shares:2,useFree:true,requestKey:'test-purchase-request-001'},userCookie)).data.ok,true);
+  assert.equal(Number((await pool.query('SELECT COUNT(*) AS n FROM orders')).rows[0].n),1);
+  await pool.query('UPDATE products SET catalog_archived=false WHERE id=$1',[product]);
+ });
  await t.test('reset refunds with ledger and preserves permanent receipt',async()=>{
   assert.equal((await api('/admin/reset-product/'+product,{confirmation:'RESET',reason:'隔离退款测试'},adminCookie)).data.ok,true);
   assert.equal(Number((await pool.query("SELECT paid_balance FROM users WHERE id='u_test'")).rows[0].paid_balance),20);
