@@ -389,3 +389,20 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  await pool.query("DELETE FROM orders WHERE id='o_supplier_protected'");await pool.query('DELETE FROM products WHERE id=ANY($1)',[created.data.ids]);
  await pool.query('DELETE FROM products WHERE id=ANY($1)',[digital.data.ids]);
 });
+
+test('New Amazon digital and smart categories lead active products while unavailable products stay last',async()=>{
+ const ids=['am_sort_digital','am_sort_smart','am_sort_home','am_sort_no_stock'];
+ try{
+  await pool.query("INSERT INTO categories(key,name,prefix,sort) VALUES('am_test_digital','通讯数码','AMTESTD',0),('am_test_smart','智能产品','AMTESTS',1)");
+  for(const [i,id] of ids.entries())await pool.query('INSERT INTO products(id,sku,name,category,price_per_share,total_shares,free_quota,status,created_at) VALUES($1,$2,$3,$4,1,400,20,$5,$6)',[id,'test-'+id,'amazon-priority-test '+id,i===0||i===3?'am_test_digital':i===1?'am_test_smart':'cleaning',i===3?'unavailable':'active',i===2?9999999999999:i]);
+  const first=(await api('/shop/catalog?search=amazon-priority-test&limit=2')).data;
+  assert.equal(first.total,4);assert.deepEqual(new Set(first.products.map(p=>p.id)),new Set(ids.slice(0,2)));
+  const last=(await api('/shop/catalog?search=amazon-priority-test&limit=2&page=2')).data;
+  assert.deepEqual(last.products.map(p=>p.id),ids.slice(2));
+  for(const [path,cookie] of [['/shop/products?limit=2',''],['/admin/products?limit=2',adminCookie]]){
+   const top=(await api(path,undefined,cookie)).data.products;
+   assert.deepEqual(new Set(top.map(p=>p.id)),new Set(ids.slice(0,2)));
+  }
+  assert.equal((await api('/wallet/buy',{productId:ids[3],shares:1,requestKey:'amazon-unavailable-test'},adminCookie)).status,400);
+ }finally{await pool.query('DELETE FROM products WHERE id=ANY($1)',[ids]);await pool.query("DELETE FROM categories WHERE key IN ('am_test_digital','am_test_smart')");}
+});

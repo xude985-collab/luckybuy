@@ -8,7 +8,7 @@ import {visibleDrawHistory} from '../lib/orderHistory.js';
 const router = express.Router();
 export const productColumns='p.id,p.sku,p.name,p.category,p.emoji,p.price_per_share,p.total_shares,p.free_quota,p.free_used,p."desc",p.gallery,p.specs,p.source_url,p.status,p.created_at,p.pricing,p.catalog_archived';
 export const availabilityOrder="CASE WHEN p.status='unavailable' THEN 1 ELSE 0 END";
-const digitalCategoryNames="('消费电子/器材','数码产品','数码电子','手机数码','摄影摄像','电脑数码')";
+const digitalCategoryNames="('通讯数码','智能产品','消费电子/器材','数码产品','数码电子','手机数码','摄影摄像','电脑数码')";
 export const productPriorityOrder=`${availabilityOrder},CASE WHEN p.category IN (SELECT key FROM categories WHERE name IN ${digitalCategoryNames}) THEN 0 ELSE 1 END`;
 
 function safeJSON(s, d) { try { return s ? JSON.parse(s) : d; } catch { return d; } }
