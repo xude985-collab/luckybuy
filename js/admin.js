@@ -118,12 +118,12 @@ function fieldsFrom(p) {
   document.getElementById('form-title').textContent = p ? '编辑商品' : '上架新商品';
   document.getElementById('multiplier-row').style.display = 'block';
   document.getElementById('base-price').value = p?.pricing?.referencePrice || '';
-  document.getElementById('f-multiplier').value = 1.5;
+  document.getElementById('f-multiplier').value = 1.2;
   document.getElementById('f-per-share').value = p?.price || 1;
   document.getElementById('f-free-ratio').value = 5;
   document.getElementById('free-ratio-note').textContent = '免费总额度固定为总份数的5%，四舍五入；每人每商品最多1个免费金币。';
   syncFreeQuota();
-  document.getElementById('price-import-note').textContent = '总份数 = 商品美元参考价 × 1.5，四舍五入；每份1美元。';
+  document.getElementById('price-import-note').textContent = '总份数 = 商品美元参考价 × 1.2，四舍五入；每份1美元。';
   document.getElementById('multi-result').textContent = '';
   bindMultiplierAuto();
   document.getElementById('cancel-edit').style.display = p ? 'inline-block' : 'none';
@@ -175,7 +175,7 @@ async function save() {
   input.price=1;
   input.totalShares=Number(v('f-total'));
   input.freeQuota=Number(v('f-free'));
-  input.pricing={referencePrice:input.pricing.referencePrice,multiplier:1.5,freeRatio:5};
+  input.pricing={referencePrice:input.pricing.referencePrice,multiplier:1.2,freeRatio:5};
   if(input.sourceUrl){
     if(!confirm(`请按实际可购买的商品价格核对（同一链接可能存在地区、规格或促销差异）：\n参考价 $${input.pricing.referencePrice}\n总份数 ${input.totalShares} 份\n免费名额 ${input.freeQuota} 个\n确认价格无误并保存？`))return;
     input.pricing.priceConfirmed=true;
@@ -231,7 +231,7 @@ function applyDraft(d, url) {
   document.getElementById('f-price').value = 1;
   document.getElementById('base-price').value = hasPrice ? d.refPrice : '';
   document.getElementById('multiplier-row').style.display = 'block';
-  document.getElementById('f-multiplier').value = '1.5';
+  document.getElementById('f-multiplier').value = '1.2';
   document.getElementById('f-per-share').value = '1';
   document.getElementById('price-import-note').textContent = hasPrice
     ? '抓取参考价未核实，请打开原商品页核对实际可购买的价格、规格和地区；保存前将再次确认总份数和免费名额。'
@@ -247,7 +247,7 @@ function applyDraft(d, url) {
 
 function applyMultiplier() {
   const price = Number(document.getElementById('base-price').value);
-  const mult = 1.5;
+  const mult = 1.2;
   const perShare = 1;
   if (!(price > 0 && mult > 0 && Number.isInteger(perShare) && perShare >= 1)) {
     document.getElementById('f-total').value = '';

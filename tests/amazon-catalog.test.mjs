@@ -14,9 +14,9 @@ function fixture(index=0,category=amazonCategories[0].key){
  const asin='T'+String(index).padStart(9,'0');
  return {provider:'amazon',marketplace:'US',currency:'USD',asin,category,name:'Synthetic test fixture only',description:'Offline test data, never uploaded.',sourceUrl:`https://www.amazon.com/dp/${asin}`,referencePrice:250.01,availability:'in_stock',gallery:['https://m.media-amazon.com/images/I/test-only.jpg'],specs:[{k:'Model',v:'TEST'}],priceEvidence:{source:'authorized-catalog-api',providerName:'offline test fixture',asin,selectedAsin:asin,currency:'USD',amount:250.01,offerType:'current-buy-price',condition:'new',observedAt:new Date(now).toISOString()}};
 }
-test('Amazon current USD offer preserves ASIN, 1.5 multiplier and 5% free quota',()=>{
+test('Amazon current USD offer preserves ASIN, 1.2 multiplier and 5% free quota',()=>{
  const p=normalizeAmazonProduct(fixture(),{now});
- assert.equal(p.sku,'T000000000');assert.equal(p.pricing.referencePrice,250.01);assert.equal(p.totalShares,375);assert.equal(p.freeQuota,19);assert.equal(p.status,'active');
+ assert.equal(p.sku,'T000000000');assert.equal(p.pricing.referencePrice,250.01);assert.equal(p.totalShares,300);assert.equal(p.freeQuota,15);assert.equal(p.pricing.multiplier,1.2);assert.equal(p.status,'active');
 });
 test('Existing link importer keeps complete selected gallery, technical specs and stock without recommendations',()=>{
  const asin='B08K3V5XRL',images=Array.from({length:12},(_,i)=>({hiRes:`https://m.media-amazon.com/images/I/selected${i}._AC_SL1500_.jpg`,large:`https://m.media-amazon.com/images/I/selected${i}._AC_SL500_.jpg`}));
@@ -82,7 +82,8 @@ test('Amazon catalog import commits all 600 products or rolls back, preserving h
   await db.query("DELETE FROM products WHERE id='historic'");
   const result=await importAmazonCatalog(db,rows,{now});assert.equal(result.products,600);assert.equal(result.unavailable,1);assert.equal(result.applied,true);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM categories')).rows[0].n,6);
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM products WHERE price_per_share=1 AND total_shares=375 AND free_quota=19')).rows[0].n,600);
+  assert.ok((await db.query('SELECT prefix FROM categories')).rows.every(c=>/^[A-Z0-9]{2,4}$/.test(c.prefix)));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM products WHERE price_per_share=1 AND total_shares=300 AND free_quota=15')).rows[0].n,600);
   await assert.rejects(importAmazonCatalog(db,rows,{now}),/不能覆盖现有轮次/);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM products')).rows[0].n,600);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM admin_audit')).rows[0].n,1);

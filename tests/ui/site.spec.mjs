@@ -213,12 +213,12 @@ test('首页详情显示总份数和免费额度，0表示没有免费名额',as
  await page.goto('/detail.html?id=p_test');await expect(page.locator('.free-quota-tip')).toContainText('免费剩余 3 份');
 });
 
-test('导入价格固定1.5倍与5%免费名额，缺价禁止保存',async({page})=>{
+test('导入价格固定1.2倍与5%免费名额，缺价禁止保存',async({page})=>{
  await mockAPI(page);await page.goto('/admin.html');await page.evaluate(()=>Store.ready);await page.locator('[data-tab="products"]').click();
  await page.evaluate(()=>applyDraft({name:'测试商品',refPrice:100},'https://www.amazon.com/dp/B08KT2Z93D'));
- await expect(page.locator('#f-total')).toHaveValue('150');await expect(page.locator('#f-free')).toHaveValue('8');await expect(page.locator('#f-free-ratio')).toHaveValue('5');
- await page.locator('#base-price').fill('66');await expect(page.locator('#f-total')).toHaveValue('99');await expect(page.locator('#f-free')).toHaveValue('5');
- await page.locator('#base-price').fill('200');await expect(page.locator('#f-total')).toHaveValue('300');await expect(page.locator('#f-free')).toHaveValue('15');
+ await expect(page.locator('#f-total')).toHaveValue('120');await expect(page.locator('#f-free')).toHaveValue('6');await expect(page.locator('#f-free-ratio')).toHaveValue('5');
+ await page.locator('#base-price').fill('66');await expect(page.locator('#f-total')).toHaveValue('79');await expect(page.locator('#f-free')).toHaveValue('4');
+ await page.locator('#base-price').fill('200');await expect(page.locator('#f-total')).toHaveValue('240');await expect(page.locator('#f-free')).toHaveValue('12');
  await expect(page.locator('#f-free-ratio')).not.toBeEditable();
  await page.evaluate(()=>applyDraft({name:'缺价商品',refPrice:0},'https://www.amazon.com/dp/B08KT2Z93D'));
  await expect(page.locator('#base-price')).toHaveValue('');await expect(page.locator('#f-total')).toHaveValue('');

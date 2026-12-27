@@ -1,12 +1,12 @@
 // Pure validation for an authorized Amazon US catalog export. No network or database access.
 const clean=value=>String(value??'').trim();
 export const amazonCategories=Object.freeze([
- {key:'am_digital',name:'通讯数码',icon:'📱',sort:0},
- {key:'am_smart',name:'智能产品',icon:'⌚',sort:1},
- {key:'am_appliances',name:'家用电器',icon:'🏠',sort:2},
- {key:'am_beauty',name:'高端化妆品',icon:'💄',sort:3},
- {key:'am_pets',name:'宠物用品',icon:'🐾',sort:4},
- {key:'am_outdoor',name:'户外旅游',icon:'🏕️',sort:5}
+ {key:'am_digital',name:'通讯数码',prefix:'AMDG',icon:'📱',sort:0},
+ {key:'am_smart',name:'智能产品',prefix:'AMSM',icon:'⌚',sort:1},
+ {key:'am_appliances',name:'家用电器',prefix:'AMHA',icon:'🏠',sort:2},
+ {key:'am_beauty',name:'高端化妆品',prefix:'AMBE',icon:'💄',sort:3},
+ {key:'am_pets',name:'宠物用品',prefix:'AMPE',icon:'🐾',sort:4},
+ {key:'am_outdoor',name:'户外旅游',prefix:'AMOT',icon:'🏕️',sort:5}
 ]);
 function fail(message){throw new Error(message);}
 function https(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u:null;}catch{return null;}}
@@ -34,11 +34,11 @@ export function normalizeAmazonProduct(row,{now=Date.now()}={}){
   return u.href;
  }))].map(url=>({type:'image',url}));
  if(!Array.isArray(row.specs)||!row.specs.length||row.specs.some(s=>!clean(s.k)||!clean(s.v)))fail('商品规格缺失');
- const totalShares=Math.round(amount*1.5/100),freeQuota=Math.round(totalShares*.05);
+ const totalShares=Math.round(amount*1.2/100),freeQuota=Math.round(totalShares*.05);
  return {sku:asin,name,category:category.key,categoryName:category.name,emoji:category.icon,sourceUrl:source.href,
   desc:description,gallery,specs:[{k:'ASIN',v:asin},...row.specs.map(s=>({k:clean(s.k),v:clean(s.v)}))],
   totalShares,freeQuota,status:row.availability==='in_stock'?'active':'unavailable',
-  pricing:{referencePrice:amount/100,currency:'USD',multiplier:1.5,freeRatio:5,priceConfirmed:true,confirmedAt:observed,source:evidence.source},
+  pricing:{referencePrice:amount/100,currency:'USD',multiplier:1.2,freeRatio:5,priceConfirmed:true,confirmedAt:observed,source:evidence.source},
   supplier:{...row,asin,priceEvidence:{...evidence},importedAt:new Date(now).toISOString()}};
 }
 

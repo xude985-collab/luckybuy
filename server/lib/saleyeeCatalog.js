@@ -28,7 +28,7 @@ export function normalizeSaleyee(row){
  const regions=data.ProductDetailRegionLogisticsProductList||[];
  const quote=regions.filter(r=>r.WarehouseCountryCode==='US'&&r.CurrencyCode==='USD'&&Number(r.WarehouseId)===123).flatMap(r=>(r.ProductDetailLogisticsProductList||[]).filter(q=>!q.IsSelfPick&&!/Self[ -]?Pick|自提/i.test(q.LogisticsProductName||''))).find(q=>Number(q.LogisticsProductId)===Number(row.logisticsProductId)&&Math.round(Number(Number(q.DiscountPrice_d)>0?q.DiscountPrice_d:q.Price_d)*100)===cents);
  if(!quote)throw bad('美元价格与供应商物流报价不匹配');
- const totalShares=Math.round(price*1.5),freeQuota=Math.round(totalShares*.05);
+ const totalShares=Math.round(price*1.2),freeQuota=Math.round(totalShares*.05);
  const root=text(row.categories[0].name),category='sy_'+hash(root).slice(0,12);
  const specs=[{k:'SKU',v:sku},{k:'SPU',v:text(row.spu)},{k:'商品目录',v:row.categories.map(c=>text(c.name)).join(' > ')},{k:'仓库',v:'美国仓'},{k:'供应商库存',v:String(stock)}];
  if(data.BrandName||data.BrandNameEn)specs.push({k:'品牌',v:text(data.BrandName||data.BrandNameEn)});
@@ -36,7 +36,7 @@ export function normalizeSaleyee(row){
  const packageLabels={SpecLength:'长(cm)',SpecWidth:'宽(cm)',SpecHeight:'高(cm)',SpecWeight:'重量(g)'};
  for(const [i,p] of (row.packages||[]).entries())for(const [k,v] of Object.entries(p))if(k!=='PackageNo'&&v!==null&&v!==''&&typeof v!=='object')specs.push({k:`包装${i+1} ${packageLabels[k]||k}`,v:String(v)});
  const available=stock>0&&!(Number(data.MinQty)>1);
- const pricing={referencePrice:price,currency:'USD',multiplier:1.5,freeRatio:5,priceConfirmed:true,confirmedAt:Date.parse(row.fetchedAt),source:'saleyee-account-quote'};
+ const pricing={referencePrice:price,currency:'USD',multiplier:1.2,freeRatio:5,priceConfirmed:true,confirmedAt:Date.parse(row.fetchedAt),source:'saleyee-account-quote'};
  return {sku,category,categoryName:root,name:text(row.name),desc:[text(row.nameEn),text(row.description)].filter(Boolean).join('\n\n'),sourceUrl,gallery,specs,totalShares,freeQuota,pricing,status:available?'active':'unavailable',supplier:{...row,sku,gallery,importedAt:new Date().toISOString()}};
 }
 

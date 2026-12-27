@@ -51,9 +51,9 @@ test('integrated money/account/fulfillment workflows on isolated PostgreSQL',asy
   const data={name:'价格联动测试',category:'cleaning',sourceUrl:'https://www.amazon.com/dp/B08KT2Z93D',pricePerShare:1,totalShares:1,freeQuota:0,pricing:{referencePrice:100,multiplier:1,freeRatio:100,priceConfirmed:true}};
   const created=await api('/admin/products',data,adminCookie);assert.equal(created.data.ok,true);
   let p=(await api('/shop/products/'+created.data.id)).data.product;
-  assert.equal(p.totalShares,150);assert.equal(p.freeQuota,8);assert.equal(p.pricing.referencePrice,100);assert.equal(p.pricing.multiplier,1.5);assert.equal(p.pricing.freeRatio,5);assert.equal(p.pricing.priceConfirmed,true);
+  assert.equal(p.totalShares,120);assert.equal(p.freeQuota,6);assert.equal(p.pricing.referencePrice,100);assert.equal(p.pricing.multiplier,1.2);assert.equal(p.pricing.freeRatio,5);assert.equal(p.pricing.priceConfirmed,true);
   assert.equal((await api('/admin/products',{...data,id:created.data.id,pricing:{referencePrice:66,priceConfirmed:true}},adminCookie)).data.ok,true);
-  p=(await api('/shop/products/'+created.data.id)).data.product;assert.equal(p.totalShares,99);assert.equal(p.freeQuota,5);
+  p=(await api('/shop/products/'+created.data.id)).data.product;assert.equal(p.totalShares,79);assert.equal(p.freeQuota,4);
   assert.equal((await api('/admin/products',{...data,pricing:{referencePrice:null}},adminCookie)).status,400);
   assert.equal((await api('/admin/products',{...data,pricing:{referencePrice:799.99}},adminCookie)).status,400);
   await api('/admin/products/'+created.data.id,null,adminCookie,'DELETE');
@@ -297,7 +297,7 @@ test('admin test credits self and others once, rejects ordinary users and invali
 
 
 test('150 shares permit only eight free coins total and one per person, then sell out and draw',async()=>{
- const created=await api('/admin/products',{name:'150份额度测试',category:'cleaning',pricing:{referencePrice:100}},adminCookie);
+ const created=await api('/admin/products',{name:'150份额度测试',category:'cleaning',pricing:{referencePrice:125}},adminCookie);
  assert.equal(created.data.ok,true);const id=created.data.id;
  const {createSession}=await import('../server/lib/helpers.js');const cookies=[];
  for(let i=0;i<9;i++){
@@ -358,7 +358,7 @@ test('Amazon price requires selected ASIN match, not recommendation text, and re
 test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates, pagination and paid-round prices',async()=>{
  const {normalizeSaleyee}=await import('../server/lib/saleyeeCatalog.js');
  for(const row of [supplierProduct('67778771',150),{...supplierProduct(),currency:'CNY'},{...supplierProduct(),sourceUrl:'https://example.com/item/67778771.html?warehouseId=123'},{...supplierProduct(),referencePrice:200}])assert.throws(()=>normalizeSaleyee(row));
- const p=normalizeSaleyee(supplierProduct());assert.equal(p.totalShares,326);assert.equal(p.freeQuota,16);assert.equal(p.gallery.length,33);assert.ok(p.desc.length>2000);
+ const p=normalizeSaleyee(supplierProduct());assert.equal(p.totalShares,261);assert.equal(p.freeQuota,13);assert.equal(p.gallery.length,33);assert.ok(p.desc.length>2000);
  const rich=normalizeSaleyee({...supplierProduct(),descriptionHtml:'<img src="https://example.com/detail.jpg?a=1&amp;b=2"><img src=data:image/png;base64,a data-src=https://example.com/other.png><img src=javascript:alert(1)><script>let s="<img src=https://example.com/ignored.jpg>";</script>'});assert.equal(rich.gallery.length,35);assert.equal(rich.gallery[33].url,'https://example.com/detail.jpg?a=1&b=2');
  const rows=Array.from({length:65},(_,i)=>supplierProduct(String(90000000+i),200+i));rows[0].stock=0;
  const created=await api('/admin/import-saleyee-catalog',{products:rows},adminCookie);assert.equal(created.data.ok,true,JSON.stringify(created.data));assert.equal(created.data.created,65);assert.equal(created.data.unavailable,1);
@@ -380,10 +380,10 @@ test('SaleYee batch keeps complete supplier data, exact thresholds, stock gates,
  assert.equal((await api('/shop/catalog?search=does-not-exist')).data.total,0);
  const categoryRow=(await api('/shop/categories')).data.categories.find(c=>c.key===category);assert.equal(categoryRow.product_count,65);
  assert.equal((await api('/wallet/buy',{productId:created.data.ids[0],shares:1,requestKey:'unavailable-supplier-product'},adminCookie)).status,400);
- const detail=(await api('/shop/products/'+id)).data.product;assert.equal(detail.sku,'90000001');assert.equal(detail.gallery.length,33);assert.ok(detail.desc.length>2000);assert.equal(detail.totalShares,302);
+ const detail=(await api('/shop/products/'+id)).data.product;assert.equal(detail.sku,'90000001');assert.equal(detail.gallery.length,33);assert.ok(detail.desc.length>2000);assert.equal(detail.totalShares,241);
  await pool.query("INSERT INTO orders(id,user_id,product_id,shares,numbers,paid_coins,free_coins,created_at) VALUES ('o_supplier_protected','u_test',$1,1,'[1]',1,0,1)",[id]);
  const changed=supplierProduct('90000001',400);const update=await api('/admin/import-saleyee-catalog',{products:[changed]},adminCookie);assert.equal(update.data.updated,1);assert.equal(update.data.protected,1);
- const preserved=(await api('/shop/products/'+id)).data.product;assert.equal(preserved.totalShares,302);assert.equal(preserved.pricing.referencePrice,201);
+ const preserved=(await api('/shop/products/'+id)).data.product;assert.equal(preserved.totalShares,241);assert.equal(preserved.pricing.referencePrice,201);
  const stored=(await pool.query('SELECT supplier_data FROM products WHERE id=$1',[id])).rows[0];assert.equal(stored.supplier_data.referencePrice,400);
  const repeat=await api('/admin/import-saleyee-catalog',{products:rows.slice(2)},adminCookie);assert.equal(repeat.data.created,0);assert.equal(repeat.data.updated,63);
  await pool.query("DELETE FROM orders WHERE id='o_supplier_protected'");await pool.query('DELETE FROM products WHERE id=ANY($1)',[created.data.ids]);
