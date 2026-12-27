@@ -8,8 +8,8 @@ import {visibleDrawHistory} from '../lib/orderHistory.js';
 const router = express.Router();
 export const productColumns='p.id,p.sku,p.name,p.category,p.emoji,p.price_per_share,p.total_shares,p.free_quota,p.free_used,p."desc",p.gallery,p.specs,p.source_url,p.status,p.created_at,p.pricing,p.catalog_archived';
 export const availabilityOrder="CASE WHEN p.status='unavailable' THEN 1 ELSE 0 END";
-const digitalCategoryNames="('通讯数码','智能产品','消费电子/器材','数码产品','数码电子','手机数码','摄影摄像','电脑数码')";
-export const productPriorityOrder=`${availabilityOrder},CASE WHEN p.category IN (SELECT key FROM categories WHERE name IN ${digitalCategoryNames}) THEN 0 ELSE 1 END`;
+const digitalCategoryNames="('通讯数码','消费电子/器材','数码产品','数码电子','手机数码','摄影摄像','电脑数码')";
+export const productPriorityOrder=`${availabilityOrder},CASE WHEN p.category IN (SELECT key FROM categories WHERE name IN ${digitalCategoryNames}) THEN 0 WHEN p.category IN (SELECT key FROM categories WHERE name='智能产品') THEN 1 ELSE 2 END`;
 
 function safeJSON(s, d) { try { return s ? JSON.parse(s) : d; } catch { return d; } }
 
@@ -46,7 +46,7 @@ export function formatProduct(p) {
 // 类别列表
 router.get('/categories', async (req, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT c.key,c.name,c.prefix,c.icon,c.sort,COUNT(p.id)::integer AS product_count FROM categories c LEFT JOIN products p ON p.category=c.key AND NOT p.catalog_archived AND p.status IN ('active','drawing','unavailable') GROUP BY c.key,c.name,c.prefix,c.icon,c.sort ORDER BY CASE WHEN c.name IN ${digitalCategoryNames} THEN 0 ELSE 1 END,c.sort,c.name,c.key`);
+    const { rows } = await pool.query(`SELECT c.key,c.name,c.prefix,c.icon,c.sort,COUNT(p.id)::integer AS product_count FROM categories c LEFT JOIN products p ON p.category=c.key AND NOT p.catalog_archived AND p.status IN ('active','drawing','unavailable') GROUP BY c.key,c.name,c.prefix,c.icon,c.sort ORDER BY CASE WHEN c.name IN ${digitalCategoryNames} THEN 0 WHEN c.name='智能产品' THEN 1 ELSE 2 END,c.sort,c.name,c.key`);
     res.json({ ok: true, categories: rows });
   } catch (e) { next(e); }
 });

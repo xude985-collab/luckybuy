@@ -397,6 +397,7 @@ test('New Amazon digital and smart categories lead active products while unavail
   for(const [i,id] of ids.entries())await pool.query('INSERT INTO products(id,sku,name,category,price_per_share,total_shares,free_quota,status,created_at) VALUES($1,$2,$3,$4,1,400,20,$5,$6)',[id,'test-'+id,'amazon-priority-test '+id,i===0||i===3?'am_test_digital':i===1?'am_test_smart':'cleaning',i===3?'unavailable':'active',i===2?9999999999999:i]);
   const first=(await api('/shop/catalog?search=amazon-priority-test&limit=2')).data;
   assert.equal(first.total,4);assert.deepEqual(new Set(first.products.map(p=>p.id)),new Set(ids.slice(0,2)));
+  assert.equal(first.products[0].id,ids[0]);
   const last=(await api('/shop/catalog?search=amazon-priority-test&limit=2&page=2')).data;
   assert.deepEqual(last.products.map(p=>p.id),ids.slice(2));
   for(const [path,cookie] of [['/shop/products?limit=2',''],['/admin/products?limit=2',adminCookie]]){
