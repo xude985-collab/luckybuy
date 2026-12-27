@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import {PGlite} from '@electric-sql/pglite';
 import {amazonCategories,normalizeAmazonProduct,normalizeAmazonCatalog} from '../server/lib/amazonCatalog.js';
 import {importAmazonCatalog} from '../server/lib/amazonCatalogImport.js';
+import {parseHtml} from '../server/lib/amazon.js';
 const now=Date.UTC(2026,11,26,11),run=promisify(execFile);
 function fixture(index=0,category=amazonCategories[0].key){
  const asin='T'+String(index).padStart(9,'0');
@@ -16,6 +17,14 @@ function fixture(index=0,category=amazonCategories[0].key){
 test('Amazon current USD offer preserves ASIN, 1.5 multiplier and 5% free quota',()=>{
  const p=normalizeAmazonProduct(fixture(),{now});
  assert.equal(p.sku,'T000000000');assert.equal(p.pricing.referencePrice,250.01);assert.equal(p.totalShares,375);assert.equal(p.freeQuota,19);assert.equal(p.status,'active');
+});
+test('Existing link importer keeps complete selected gallery, technical specs and stock without recommendations',()=>{
+ const asin='B08K3V5XRL',images=Array.from({length:12},(_,i)=>({hiRes:`https://m.media-amazon.com/images/I/selected${i}._AC_SL1500_.jpg`,large:`https://m.media-amazon.com/images/I/selected${i}._AC_SL500_.jpg`}));
+ const html=`<input id="ASIN" value="${asin}"><span id="productTitle">Test rice cooker</span><img id="landingImage" data-old-hires="${images[0].hiRes}"><script>{'colorImages':{'initial':${JSON.stringify(images)}},"recommendations":[{"hiRes":"https://m.media-amazon.com/images/I/unrelated.jpg"}]}</script><span class="apex-pricetopay-accessibility-label">$308.97</span><div id="availability"><span>Only 2 left in stock - order soon.</span></div><table id="productDetails_techSpec_section_1"><tr><th>Brand</th><td>TIGER</td></tr><tr><th>Model</th><td>JKT-D10U</td></tr></table>`;
+ const p=parseHtml(html,'https://www.amazon.com/dp/'+asin,asin);
+ assert.equal(p.gallery.length,12);assert.ok(p.gallery.every(g=>g.url.includes('/selected')));assert.ok(p.specs.some(s=>s.k==='Model'&&s.v==='JKT-D10U'));assert.equal(p.refPrice,308.97);assert.equal(p.availability,'in_stock');
+ assert.equal(parseHtml(html.replace('Only 2 left in stock - order soon.','Currently unavailable.'),'https://www.amazon.com/dp/'+asin,asin).availability,'out_of_stock');
+ assert.equal(parseHtml(html,'https://www.amazon.com/dp/B000000000','B000000000').availability,'unknown');
 });
 test('Amazon rejects threshold, foreign currency and installment/list prices',()=>{
  for(const amount of [0,120,119.99,NaN,250.001]){const row=fixture();row.referencePrice=amount;row.priceEvidence.amount=amount;assert.throws(()=>normalizeAmazonProduct(row,{now}),/价格/);}

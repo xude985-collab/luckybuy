@@ -98,7 +98,18 @@ export function inspectAmazonIdentity(html, requestedAsin) {
   return {matched,requestedAsin,selectedAsin:ids.size===1?[...ids][0]:null,specs};
 }
 
-function parseHtml(html, url, asin) {
+function jsonArrayAt(html,start){
+  let depth=0,quoted=false,escaped=false;
+  for(let i=start;i<html.length;i++){
+    const ch=html[i];
+    if(quoted){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')quoted=false;continue;}
+    if(ch==='"'){quoted=true;continue;}if(ch==='[')depth++;else if(ch===']'&&--depth===0){try{return JSON.parse(html.slice(start,i+1));}catch{return null;}}
+  }
+  return null;
+}
+const plain=s=>decodeEntities(s.replace(/<[^>]+>/g,' ').replace(/[\u200e\u200f]/g,'').replace(/\s+/g,' '));
+
+export function parseHtml(html, url, asin) {
   // 标题：优先 productTitle，其次 og:title
   const title =
     pick(/<span[^>]*id="productTitle"[^>]*>([\s\S]*?)<\/span>/i, html) ||
@@ -107,21 +118,41 @@ function parseHtml(html, url, asin) {
 
   // 主图：og:image 或 landingImage 的 data-old-hires / src
   const mainImg =
-    pick(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i, html) ||
     pick(/id="landingImage"[^>]*data-old-hires="([^"]+)"/i, html) ||
-    pick(/id="landingImage"[^>]*src="([^"]+)"/i, html);
+    pick(/id="landingImage"[^>]*src="([^"]+)"/i, html) ||
+    pick(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i, html);
 
-  // 图集：hiRes / large 图 URL（去重）
-  const gallery = new Set();
-  if (mainImg) gallery.add(mainImg);
-  for (const m of html.matchAll(/"(?:hiRes|large)":"(https:[^"]+?\.jpg)"/g)) {
-    gallery.add(m[1].replace(/\\u002F/g, '/'));
-    if (gallery.size >= 8) break;
+  // Retain all selected-variant images, one best URL per photograph. Never collect recommendation images.
+  const gallery = new Map();
+  function addImage(value){
+    if(typeof value!=='string'||!/^https:\/\//i.test(value))return;
+    const key=value.replace(/\._[^/]+_\.(jpe?g|png|webp)(?:\?.*)?$/i,'.$1');
+    const score=Number(value.match(/(?:SL|UL|SX|SY)(\d+)/)?.[1]||10000),old=gallery.get(key);
+    if(!old||score>old.score)gallery.set(key,{url:value,score});
   }
+  addImage(mainImg);
+  const initial=html.match(/["']colorImages["']\s*:\s*\{\s*["']initial["']\s*:\s*(\[)/);
+  const selectedImages=initial?jsonArrayAt(html,initial.index+initial[0].length-1):null;
+  if(Array.isArray(selectedImages))for(const image of selectedImages)addImage(image.hiRes||image.large);
+  const landing=html.match(/<img\b[^>]*\bid=["']landingImage["'][^>]*>/i)?.[0];
+  const dynamic=landing&&pick(/data-a-dynamic-image=["']([^"']*(?:&quot;[^"']*)*)["']/i,landing);
+  if(!selectedImages&&dynamic){try{for(const image of Object.keys(JSON.parse(dynamic)))addImage(image);}catch{}}
 
   // 价格：多种位置兜底
   const identity=inspectAmazonIdentity(html,asin);
   const price = identity.matched ? extractUsdPrice(html,url) : 0;
+  const availabilityMatch=html.match(/<(?:div|span)\b[^>]*\bid=["']availability["'][^>]*>/i);
+  const availabilityText=availabilityMatch?plain(elementMarkup(html,availabilityMatch.index)):'';
+  const unavailable=/currently unavailable|temporarily out of stock|out of stock|cannot (?:be shipped|ship)|not deliverable/i.test(availabilityText);
+  const available=!unavailable&&(/in stock|only \d+ left/i.test(availabilityText)||/id=["']add-to-cart-button["']/.test(html));
+  const availability=identity.matched?(unavailable?'out_of_stock':available?'in_stock':'unknown'):'unknown';
+  const specs=[...identity.specs];
+  for(const table of html.matchAll(/<table\b[^>]*id=["'](?:productDetails_techSpec_section_\d+|productDetails_detailBullets_sections\d+|productOverview_feature_div)["'][^>]*>([\s\S]*?)<\/table>/gi)){
+    for(const row of table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+      const cells=[...row[1].matchAll(/<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/gi)].map(c=>plain(c[1]));
+      if(cells.length>=2&&cells[0]&&cells.at(-1))specs.push({k:cells[0].replace(/\s*:\s*$/,''),v:cells.at(-1)});
+    }
+  }
 
   // 要点（feature bullets）→ 规格/描述
   const bullets = [];
@@ -144,8 +175,10 @@ function parseHtml(html, url, asin) {
     asin,
     refPrice: price,                       // 参考价（美元），管理员据此定份数
     priceNote: price > 0 ? `抓取参考价 $${price}（未核实）。请核对原站实际可购买价格、规格和地区；不同会话价格可能不同` : '页面未提供可确认的美元售价，请手动补填参考价，系统会自动计算总份数及免费份数。',
-    gallery: [...gallery].map(u => ({ type: 'image', url: u })),
-    specs: identity.specs,
+    gallery: [...gallery.values()].map(image => ({ type: 'image', url: image.url })),
+    specs:[...new Map(specs.map(s=>[s.k+'\u0000'+s.v,s])).values()],
+    availability,availabilityText,
+    condition:/\brenewed\b|refurbished/i.test(title)?'used':'new',
     priceEvidence: {requestedAsin:asin,selectedAsin:identity.selectedAsin,matched:identity.matched,sourceUrl:url,observedAt:Date.now()},
     desc: bullets.join('\n'),
     bullets,
