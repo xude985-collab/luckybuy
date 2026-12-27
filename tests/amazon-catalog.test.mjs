@@ -25,6 +25,9 @@ test('Existing link importer keeps complete selected gallery, technical specs an
  assert.equal(p.gallery.length,12);assert.ok(p.gallery.every(g=>g.url.includes('/selected')));assert.ok(p.specs.some(s=>s.k==='Model'&&s.v==='JKT-D10U'));assert.equal(p.refPrice,308.97);assert.equal(p.availability,'in_stock');
  assert.equal(parseHtml(html.replace('Only 2 left in stock - order soon.','Currently unavailable.'),'https://www.amazon.com/dp/'+asin,asin).availability,'out_of_stock');
  assert.equal(parseHtml(html,'https://www.amazon.com/dp/B000000000','B000000000').availability,'unknown');
+ const wrapped=JSON.stringify(images).replaceAll('\\','\\\\').replaceAll("'","\\'");
+ const current=html.replace(JSON.stringify(images),`A.$.parseJSON('${wrapped}')`).replace('id="productDetails_techSpec_section_1"','class="a-keyvalue prodDetTable"');
+ const parsed=parseHtml(current,'https://www.amazon.com/dp/'+asin,asin);assert.equal(parsed.gallery.length,12);assert.ok(parsed.specs.some(s=>s.k==='Brand'&&s.v==='TIGER'));
 });
 test('Amazon rejects threshold, foreign currency and installment/list prices',()=>{
  for(const amount of [0,120,119.99,NaN,250.001]){const row=fixture();row.referencePrice=amount;row.priceEvidence.amount=amount;assert.throws(()=>normalizeAmazonProduct(row,{now}),/价格/);}

@@ -108,6 +108,19 @@ function jsonArrayAt(html,start){
   return null;
 }
 const plain=s=>decodeEntities(s.replace(/<[^>]+>/g,' ').replace(/[\u200e\u200f]/g,'').replace(/\s+/g,' '));
+function quotedJson(html,start){
+  const quote=html[start];if(!['"',"'"].includes(quote))return null;
+  let value='';
+  for(let i=start+1;i<html.length;i++){
+    const ch=html[i];if(ch===quote){try{return JSON.parse(value);}catch{return null;}}
+    if(ch!=='\\'){value+=ch;continue;}
+    const next=html[++i];
+    if(next==='u'&&/^[\da-f]{4}$/i.test(html.slice(i+1,i+5))){value+=String.fromCharCode(parseInt(html.slice(i+1,i+5),16));i+=4;}
+    else if(next==='x'&&/^[\da-f]{2}$/i.test(html.slice(i+1,i+3))){value+=String.fromCharCode(parseInt(html.slice(i+1,i+3),16));i+=2;}
+    else value+=({n:'\n',r:'\r',t:'\t',b:'\b',f:'\f',v:'\v'}[next]??next);
+  }
+  return null;
+}
 
 export function parseHtml(html, url, asin) {
   // 标题：优先 productTitle，其次 og:title
@@ -126,13 +139,19 @@ export function parseHtml(html, url, asin) {
   const gallery = new Map();
   function addImage(value){
     if(typeof value!=='string'||!/^https:\/\//i.test(value))return;
-    const key=value.replace(/\._[^/]+_\.(jpe?g|png|webp)(?:\?.*)?$/i,'.$1');
+    const imagePath=value.match(/\/images\/I\/([^/?]+?)(?:\._[^/]+_)?\.(jpe?g|png|webp)(?:\?|$)/i);
+    const key=imagePath?imagePath[1]+'.'+imagePath[2]:value.replace(/\._[^/]+_\.(jpe?g|png|webp)(?:\?.*)?$/i,'.$1');
     const score=Number(value.match(/(?:SL|UL|SX|SY)(\d+)/)?.[1]||10000),old=gallery.get(key);
     if(!old||score>old.score)gallery.set(key,{url:value,score});
   }
   addImage(mainImg);
-  const initial=html.match(/["']colorImages["']\s*:\s*\{\s*["']initial["']\s*:\s*(\[)/);
-  const selectedImages=initial?jsonArrayAt(html,initial.index+initial[0].length-1):null;
+  const initial=html.match(/["']colorImages["']\s*:\s*\{\s*["']initial["']\s*:\s*/);
+  let selectedImages=null;
+  if(initial){
+    const start=initial.index+initial[0].length;
+    if(html[start]==='[')selectedImages=jsonArrayAt(html,start);
+    else {const wrapper=html.slice(start).match(/^(?:[\w$]+\.)*parseJSON\(\s*/);if(wrapper)selectedImages=quotedJson(html,start+wrapper[0].length);}
+  }
   if(Array.isArray(selectedImages))for(const image of selectedImages)addImage(image.hiRes||image.large);
   const landing=html.match(/<img\b[^>]*\bid=["']landingImage["'][^>]*>/i)?.[0];
   const dynamic=landing&&pick(/data-a-dynamic-image=["']([^"']*(?:&quot;[^"']*)*)["']/i,landing);
@@ -147,8 +166,10 @@ export function parseHtml(html, url, asin) {
   const available=!unavailable&&(/in stock|only \d+ left/i.test(availabilityText)||/id=["']add-to-cart-button["']/.test(html));
   const availability=identity.matched?(unavailable?'out_of_stock':available?'in_stock':'unknown'):'unknown';
   const specs=[...identity.specs];
-  for(const table of html.matchAll(/<table\b[^>]*id=["'](?:productDetails_techSpec_section_\d+|productDetails_detailBullets_sections\d+|productOverview_feature_div)["'][^>]*>([\s\S]*?)<\/table>/gi)){
-    for(const row of table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+  const technical=[...html.matchAll(/<table\b(?=[^>]*(?:id=["'](?:productDetails_techSpec_section_\d+|productDetails_detailBullets_sections\d+)["']|class=["'][^"']*\bprodDetTable\b))[^>]*>([\s\S]*?)<\/table>/gi)].filter(t=>!t[0].includes('productDetails_feedback_sections')).map(t=>t[1]);
+  const overview=html.match(/<div\b[^>]*id=["']productOverview_feature_div["'][^>]*>/i);if(overview)technical.push(elementMarkup(html,overview.index));
+  for(const table of technical){
+    for(const row of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
       const cells=[...row[1].matchAll(/<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/gi)].map(c=>plain(c[1]));
       if(cells.length>=2&&cells[0]&&cells.at(-1))specs.push({k:cells[0].replace(/\s*:\s*$/,''),v:cells.at(-1)});
     }
@@ -170,6 +191,7 @@ export function parseHtml(html, url, asin) {
 
   return {
     name: cleanName,
+    extractionVersion:'20261227-details-2',
     emoji: '📦',
     sourceUrl: url,
     asin,
